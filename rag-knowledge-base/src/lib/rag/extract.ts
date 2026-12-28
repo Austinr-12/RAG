@@ -2,8 +2,8 @@ import { PDFParse } from "pdf-parse";
 
 // Why: this module deliberately has no `@/` imports and no import-time side
 // effects (no DB, no OpenAI). That keeps text extraction testable in isolation
-// with `node --experimental-strip-types` — the same no-network pattern the
-// chunker smoke test uses. ingest.ts re-imports extractText from here.
+// with scripts/test-extract.ts (plain `node --experimental-strip-types`, no
+// network). ingest.ts re-imports extractText from here.
 
 export const SUPPORTED_MIME_TYPES = [
   "application/pdf",

@@ -18,7 +18,6 @@ export type SingleResult = {
   hit: boolean; // did at least one retrieved chunk match within top-K?
   rank: number | null; // 1-indexed rank of first hit, null if none
   topSimilarity: number | null; // similarity of top-1 chunk
-  topContent: string; // preview of top-1 chunk (first 120 chars)
 };
 
 /**
@@ -44,7 +43,6 @@ export function scoreRetrieval(
     hit: rank !== null,
     rank,
     topSimilarity: top ? top.similarity : null,
-    topContent: top ? top.content.replace(/\s+/g, " ").slice(0, 120) : "",
   };
 }
 

@@ -134,7 +134,10 @@ def build_messages(
     ]
 
 
-def _flatten(text: str) -> str:
+def flatten(text: str) -> str:
+    """Collapse every whitespace run to one space. The one definition the
+    package and the scripts share: quotes, sources and gold spans must be
+    flattened the same way everywhere or verbatim checks drift apart."""
     return " ".join(text.split())
 
 
@@ -172,9 +175,9 @@ def scan_citations(
             continue
         name, quote = match.group(1), match.group(2)
         named = [s for s in sources if s["documentName"] == name]
-        texts = [_flatten(s.get("normalized") or s["content"]) for s in named]
-        flat_strict = _flatten(quote)
-        flat_quote = _flatten(strip_wrapping_quotes(contract, quote))
+        texts = [flatten(s.get("normalized") or s["content"]) for s in named]
+        flat_strict = flatten(quote)
+        flat_quote = flatten(strip_wrapping_quotes(contract, quote))
         verbatim_strict = bool(flat_strict) and any(flat_strict in t for t in texts)
         verbatim = bool(flat_quote) and any(flat_quote in t for t in texts)
         within = len(flat_quote) <= contract.max_quote_chars

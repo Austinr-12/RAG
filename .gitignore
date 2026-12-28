@@ -2,8 +2,20 @@
 node_modules/
 
 # Local editor/agent tool state (personal, not shared)
+.vscode/
+.idea/
 .qodo/
 .claude/settings.local.json
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python caches at any level (rag-finetune/.gitignore has the project-specific rules)
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
 # Env files at any level
 .env

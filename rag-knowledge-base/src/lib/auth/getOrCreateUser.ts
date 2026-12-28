@@ -22,14 +22,15 @@ export async function getOrCreateUser(): Promise<{ id: string; clerkId: string }
   if (existing) return existing;
 
   const clerkUser = await currentUser();
-  // Why: prefer an address Clerk has verified — the email is also our
-  // relink key below, and relinking must only happen on proven ownership.
+  // Why: only an address Clerk has verified is ever stored — the email is
+  // also our relink key below, and relinking must only happen on proven
+  // ownership. An unverified address is never written: a row created under
+  // someone else's unverified email would later be relinked to the real owner
+  // when they sign in verified, handing them this account's documents. Those
+  // sessions get a per-clerkId placeholder instead.
   const addresses = clerkUser?.emailAddresses ?? [];
   const verified = addresses.find((a) => a.verification?.status === "verified");
-  const email =
-    verified?.emailAddress ??
-    addresses[0]?.emailAddress ??
-    `${clerkId}@unknown.local`;
+  const email = verified?.emailAddress ?? `${clerkId}@unknown.local`;
 
   try {
     // Why: upsert (not create) handles the race where two parallel first requests both miss findUnique.

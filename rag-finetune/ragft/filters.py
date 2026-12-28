@@ -25,7 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
-from .contract import Contract, scan_citations, strip_wrapping_quotes
+from .contract import Contract, flatten, scan_citations, strip_wrapping_quotes
 from .teacher import Example, canonical_abstention
 
 # Why an estimate: the exact Qwen token count needs the tokenizer, which is a
@@ -46,6 +46,10 @@ FUZZY_MIN_RATIO = 0.9
 # overlapping neighbor chunk (the app's chunks share 200 characters). It still
 # counts as citing the gold chunk when it shares at least this long a run.
 BOUNDARY_RUN_CHARS = 40
+# The verdict of an example that passed every check and was then dropped by
+# ``dedupe``. It is a rejection like any other: counted, and written to the
+# candidates file in place of "ok".
+DUPLICATE_REASON = "near_duplicate_question"
 
 
 @dataclass
@@ -72,12 +76,21 @@ class FilterStats:
             for r in repairs:
                 self.repairs[r["kind"]] += 1
 
+    def demote(self, ex: Example, reason: str) -> None:
+        """Turn an example already recorded as kept into a rejection (dedup
+        runs after the checks, over the survivors)."""
+        self.kept -= 1
+        self.rejected[reason] += 1
+        self.rejected_by_type.setdefault(ex.type, Counter())[reason] += 1
+        if ex.reference.get("repairs"):
+            self.repaired_kept -= 1
+
     def to_dict(self) -> dict:
         return {
             "candidates": self.total,
             "kept": self.kept,
             "kept_rate": round(self.kept / self.total, 4) if self.total else None,
-            "rejected": {k: {"count": v, "rate": round(v / self.total, 4)} for k, v in self.rejected.most_common()},
+            "rejected": {k: {"count": v, "rate": round(v / self.total, 4) if self.total else None} for k, v in self.rejected.most_common()},
             "rejected_by_type": {t: dict(c.most_common()) for t, c in sorted(self.rejected_by_type.items())},
             "repairs": {
                 "examples": self.repaired,
@@ -85,10 +98,6 @@ class FilterStats:
                 "by_kind": dict(self.repairs.most_common()),
             },
         }
-
-
-def _flatten(text: str) -> str:
-    return " ".join(text.split())
 
 
 def _rendered_chars(contract: Contract, ex: Example) -> int:
@@ -149,12 +158,12 @@ def _golds_cited(contract: Contract, ex: Example, cites: list[dict]) -> bool:
     """Every gold chunk must be quoted by at least one valid citation: the
     quote is inside the gold text, or it names the gold document and runs
     from the gold text across the chunk edge into the neighbor chunk."""
-    valid = [(c["documentName"], _flatten(strip_wrapping_quotes(contract, c["quote"]))) for c in cites if c["valid"]]
+    valid = [(c["documentName"], flatten(strip_wrapping_quotes(contract, c["quote"]))) for c in cites if c["valid"]]
     for g in ex.gold:
-        text = _flatten(g.get("normalized", ""))
+        text = flatten(g.get("normalized", ""))
         if any(q and q in text for _, q in valid):
             continue
-        gold_names = {s["documentName"] for s in ex.sources if _flatten(s.get("normalized") or s["content"]) == text}
+        gold_names = {s["documentName"] for s in ex.sources if flatten(s.get("normalized") or s["content"]) == text}
         if any(n in gold_names and _shared_run(q, text) >= min(len(q), BOUNDARY_RUN_CHARS) for n, q in valid if q):
             continue
         return False
@@ -218,8 +227,10 @@ def _edges_agree(lq: str, lspan: str) -> bool:
 
 
 def _mid_word(text: str, i: int) -> bool:
-    """True when position ``i`` splits a word of ``text`` (non-space on both sides)."""
-    return 0 < i < len(text) and not text[i - 1].isspace() and not text[i].isspace()
+    """True when position ``i`` splits a word of ``text`` (a letter or digit
+    on both sides). Punctuation next to a word is not the middle of it: a run
+    that stops before the source's closing period still ends on a whole word."""
+    return 0 < i < len(text) and text[i - 1].isalnum() and text[i].isalnum()
 
 
 def _fuzzy_span(quote: str, texts: Sequence[str]) -> str | None:
@@ -267,6 +278,12 @@ def _fuzzy_span(quote: str, texts: Sequence[str]) -> str | None:
             if _mid_word(lt, e) or _mid_word(lq, m.b + m.size):
                 while e > s and not lt[e - 1].isspace():
                     e -= 1
+            # Why: repair_quote strips trailing punctuation before it gets
+            # here, so the shared run stops just short of the source's own
+            # sentence end. Take that one mark back; nothing else (no comma,
+            # semicolon or ellipsis).
+            if e < len(lt) and lt[e] in ".!?" and (e + 1 == len(lt) or lt[e + 1].isspace()):
+                e += 1
             if e - s >= MIN_SEGMENT_CHARS:
                 offer(m.size / len(lq), t[s:e])
     return best[1] if best else None
@@ -295,8 +312,8 @@ def resolve_document_name(cited: str, names: Sequence[str]) -> tuple[str | None,
     """
     if cited in names:
         return cited, None
-    c = _flatten(cited).casefold()
-    same = [n for n in names if _flatten(n).casefold() == c]
+    c = flatten(cited).casefold()
+    same = [n for n in names if flatten(n).casefold() == c]
     if len(same) == 1:
         return same[0], "document_name_case"
     lc = _loose_name(cited)
@@ -342,10 +359,10 @@ def repair_quote(contract: Contract, quote: str, texts: Sequence[str], hint: str
     the aligned source span). ``repair_example`` adds ``quote_shortened`` for a
     verbatim quote over the length limit (see ``shorten_quote``).
     """
-    original = _flatten(quote)
+    original = flatten(quote)
     if _found(original, texts):
         return None
-    unwrapped = _flatten(strip_wrapping_quotes(contract, quote))
+    unwrapped = flatten(strip_wrapping_quotes(contract, quote))
     edge = unwrapped.lstrip(_OPENING_MARKS).rstrip(_CLOSING_MARKS).strip()
     trimmed = _EDGE_ELLIPSIS_RE.sub("", edge).rstrip(_TRAILING_PUNCT).strip()
     for cand, kind in ((unwrapped, "quote_unwrapped"), (edge, "quote_unwrapped"), (trimmed, "quote_trimmed")):
@@ -431,13 +448,13 @@ def repair_example(contract: Contract, ex: Example) -> list[dict]:
             continue
         if kind:
             repairs.append({"kind": kind, "from": name, "to": new_name})
-        texts = [_flatten(s.get("normalized") or s["content"]) for s in ex.sources if s["documentName"] == new_name]
+        texts = [flatten(s.get("normalized") or s["content"]) for s in ex.sources if s["documentName"] == new_name]
         new_quote = quote
         fixed = repair_quote(contract, quote, texts, hint)
         if fixed:
             new_quote, qkind = fixed
             repairs.append({"kind": qkind, "from": quote, "to": new_quote})
-        flat_q = _flatten(strip_wrapping_quotes(contract, new_quote))
+        flat_q = flatten(strip_wrapping_quotes(contract, new_quote))
         if len(flat_q) > contract.max_quote_chars and _found(flat_q, texts):
             short = shorten_quote(flat_q, contract.max_quote_chars, hint)
             if short:
@@ -485,3 +502,18 @@ def dedupe(examples: Iterable[Example], threshold: float = 0.8) -> tuple[list[Ex
         bucket.append((norm, tokens))
         kept.append(ex)
     return kept, dropped
+
+
+def drop_duplicates(examples: Sequence[Example], stats: FilterStats, threshold: float = 0.8) -> list[Example]:
+    """``dedupe`` over the kept examples, with the bookkeeping: every dropped
+    example gets ``filter = DUPLICATE_REASON`` and moves from kept to rejected
+    in ``stats``, so the candidates file, the stats and the dataset agree.
+    Compared by identity, not id: two examples must never be confused."""
+    survivors, _ = dedupe(examples, threshold)
+    alive = {id(ex) for ex in survivors}
+    stats.rejected.setdefault(DUPLICATE_REASON, 0)  # reported even when nothing was dropped
+    for ex in examples:
+        if id(ex) not in alive:
+            ex.filter = DUPLICATE_REASON
+            stats.demote(ex, DUPLICATE_REASON)
+    return survivors

@@ -1,4 +1,4 @@
-// Why: rate limiting has two backends selected by env at module load:
+// Why: rate limiting has two backends, selected by env on the first call:
 //   - In-memory (default): a per-process Map. Fine for local dev and any
 //     single-instance deploy. Data is lost on restart.
 //   - Upstash Redis (opt-in): when UPSTASH_REDIS_REST_URL + _TOKEN are both

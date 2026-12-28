@@ -5,12 +5,12 @@
 #   user environment:           bash scripts/setup-ubuntu.sh
 #
 # The venv and the Hugging Face cache live on the Linux filesystem because
-# /mnt/c is slow for the many small files torch and vLLM ship with. The code
-# stays on /mnt/c so the Windows IDE and git keep working.
+# /mnt/<drive> is slow for the many small files torch and vLLM ship with. The
+# code stays on /mnt/d so the Windows IDE and git keep working.
 set -euo pipefail
 
-VENV="$HOME/.venvs/ragft"
-CODE="/mnt/d/dev/RAG/rag-finetune"
+VENV="${VENV:-$HOME/.venvs/ragft}"
+CODE="${CODE:-/mnt/d/dev/RAG/rag-finetune}"
 
 if [[ "${1:-}" == "--system" ]]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -40,4 +40,4 @@ fi
 
 echo "uv: $(uv --version)"
 echo "python: $("$VENV/bin/python" --version)"
-echo "next: source $VENV/bin/activate && uv pip install vllm && uv pip install -e $CODE"
+echo "next: bash scripts/install-deps.sh"

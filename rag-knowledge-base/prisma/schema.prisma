@@ -53,6 +53,9 @@ model Document {
 }
 
 model Chunk {
+  // Note: this default never fires. Chunks are only inserted through raw SQL
+  // (src/lib/rag/ingest.ts — Prisma can't write the vector column), which
+  // supplies a random UUID. The column is TEXT, so both shapes are valid ids.
   id         String                       @id @default(cuid())
   content    String
   embedding  Unsupported("vector(1536)")
@@ -60,5 +63,10 @@ model Chunk {
   document   Document                     @relation(fields: [documentId], references: [id], onDelete: Cascade)
   index      Int
 
+  // Also indexed outside the Prisma DSL (see
+  // migrations/20260910194500_add_retrieval_indexes): Chunk_content_fts_idx GIN
+  // on to_tsvector('english', content), and Chunk_embedding_hnsw_idx HNSW on
+  // embedding vector_cosine_ops. Do not accept a generated migration that
+  // drops them.
   @@index([documentId])
 }

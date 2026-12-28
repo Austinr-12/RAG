@@ -1,0 +1,64 @@
+# Runs the checks that already exist in each half of the repo. No secrets:
+# both suites are pure unit tests with the database and model calls mocked.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: app (lint, typecheck, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rag-knowledge-base
+    env:
+      # Why: prisma.config.ts reads DIRECT_URL. `prisma generate` never
+      # connects, so this is a placeholder with no credentials in it.
+      DIRECT_URL: postgresql://localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rag-knowledge-base/package-lock.json
+      - run: npm ci
+      # Why: the Prisma client is generated into a gitignored folder
+      # (src/generated/prisma) and lint, tsc and the tests all import it.
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  finetune:
+    name: finetune (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rag-finetune
+    steps:
+      # Full checkout, not a sparse one: tests/test_contract.py reads
+      # ../rag-knowledge-base/contract/prompt-contract.json.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Why: only pytest. The modules the tests import (contract, corpus,
+      # retrieval_sim, filters, split, teacher) use the standard library
+      # alone; openai is imported only by ragft/client.py, which no test
+      # loads, so the GPU stack in pyproject.toml is not installed here.
+      - run: python -m pip install pytest
+      - run: python -m pytest -q

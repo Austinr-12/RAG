@@ -19,6 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from dotenv import load_dotenv  # noqa: E402
+
 from ragft.client import ChatClient, Endpoint  # noqa: E402
 from ragft.contract import build_messages, load_contract, scan_citations  # noqa: E402
 
@@ -33,6 +35,9 @@ def main() -> int:
     ap.add_argument("--json", type=Path, help="write results as JSON here")
     args = ap.parse_args()
 
+    # Why: --openai needs OPENAI_API_KEY, and the other scripts that need
+    # secrets read rag-finetune/.env the same way.
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     contract = load_contract()
     if args.openai:
         endpoint = Endpoint.openai()

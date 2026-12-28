@@ -4,101 +4,118 @@ Checked against `rag-knowledge-base` at commit `0602a12` on 2026-09-16.
 Every "code reality" claim below was read from the repo or from the installed
 packages in `node_modules`, not assumed.
 
-## Status (updated 2026-10-11)
+The status block is current. Sections 1 to 3 are the record of the 2026-09-16
+scan and keep its findings as written. Section 4 lists the blockers found then
+with the date each was cleared. Sections 5 to 11 are the plan the work follows.
 
-The app-side prep in section 8 is **done** and verified (2026-09-16): provider
-switch, pinned sampling, citation spec, prompt contract with guards on both
-sides, corpus export, generation eval script, Aurora fixture restored. Since
-then: Supabase DB password rotated 2026-09-21, WSL2 and Ubuntu installed.
+## Status as of 2026-12-28
 
-Machine state checked on 2026-10-11:
+| Phase | State |
+|---|---|
+| 0. Setup and seam | Done 2026-10-13 |
+| 1. Dataset | In progress: corpus collected, build pipeline implemented and unit-tested, two dry runs done. The full build has not started. |
+| 2. Baseline eval | Not started |
+| 3. Training | Not started (smoke runs only) |
+| 4. Eval and analysis | Not started |
+| 5. Serving and integration | Not started (the provider switch in the app is done and proven against the base model) |
+| 6. Packaging | Not started |
 
-- WSL 2.7.14 with Ubuntu 26.04.1 LTS registered, fresh and stopped. The
-  RTX 3060 12 GB is visible inside Ubuntu. Host driver 616.92 reports CUDA
-  13.4, so cu128 and cu130 wheels both work. Never install a Linux NVIDIA
-  driver inside WSL.
-- Ubuntu's Python is 3.14. vLLM 0.31 supports 3.10 to 3.13 and recommends
-  3.12, so the venv uses a uv-managed 3.12.
-- WSL sees 7 GB of the 15.8 GB host RAM. Needs `%USERPROFILE%\.wslconfig`
-  with memory 10 GB and a 24 GB swap file on D:.
-- The distro's disk image is on C:, which has 44 GB free. D: has 825 GB free.
-  Move the distro first: `wsl --shutdown` then
-  `wsl --manage Ubuntu --move D:\wsl\Ubuntu`.
-- OpenAI: still `429 credit_balance_exhausted` on a live check today. This
-  blocks the HNSW eval gate, the gpt-4o-mini baseline, OpenAI-teacher
-  generation and in-app embeddings. It does not block Phase 0 or
-  `npm run export:corpus`, which needs no network.
+**Prompt contract:** sha256 `00e407e9…`, unchanged since the lenient quote
+rule of 2026-10-13. Every number below was scored under it unless it says
+otherwise. `PROGRESS.md` is the dated step-by-step record behind this block.
 
-Base model, re-verified 2026-10-11: Qwen3.5-4B has shipped under Apache 2.0,
-but it is a new hybrid architecture with a vision encoder and needs
-transformers and vLLM from `main`. It fails the "stable vLLM + TRL +
-bitsandbytes" item of the section 5 checklist. The headline base stays
-**Qwen3-4B-Instruct-2507** (text-only, non-thinking). Ablation sibling:
-Qwen3-1.7B with `enable_thinking=false` baked into the training template,
-fallback Qwen2.5-1.5B-Instruct. Re-check Qwen3.5-4B only if a stable vLLM
-release lists it before Phase 3 starts.
+**Phase 0 (done).** The app answers from the local vLLM base model with zero
+UI changes, with embeddings still going to OpenAI. The retrieval gate matches
+its baseline (hybrid hit@5 1.000, MRR 0.944 on the 12-question Aurora
+fixture). In-app generation baseline on the same 12 questions, q1 excluded
+because the system prompt's format example contains its answer (n=11),
+re-scored by `scripts/rescore.py`:
 
-### Phase 0 start sequence
+| Model | Citation precision, lenient | Citation precision, strict |
+|---|---|---|
+| gpt-4o-mini | 45.5% (5 of 11 citations) | 0% (0 of 11) |
+| Qwen3-4B-Instruct-2507, base, via vLLM | 30% (3 of 10) | 30% (3 of 10) |
 
-**Phase 0 complete 2026-10-13** (see `PROGRESS.md` for the record). The app
-answers from the local vLLM base model with zero UI changes; the retrieval
-gate matches its baseline (hybrid 1.000 / 0.944). In-app on the 12 Aurora
-questions, re-scored under the lenient rule adopted 2026-10-13 (q1 excluded):
-gpt-4o-mini 45.5% lenient / 0% strict citation precision, base 4B 30% / 30%.
-Contract sha256 is now `00e407e9…`. **Phase 1 corpus collected:** 101 public
-documents (45 PDFs) in 16 libraries, 12,735 chunks via the app's ingestion,
-report in `results/phase1/corpus-report.md`. Next: contexts, teacher
-generation, filters, split, Hub push. Measured on
-the RTX 3060: vLLM serves the 4B in bf16 at 10.9 GB with torch.compile and
-CUDA graphs (FlashInfer sampler off, no CUDA toolkit in WSL); QLoRA r=16
-trains the 4B at about 600 tokens/s (3.4 GB peak) and the 1.7B at about
-1,300 tokens/s (1.8 GB peak). A 3,000-example epoch is about 2.8 h on the
-4B; 1,000-example ablations are about 25 min per epoch on the 1.7B. Zero-shot
-base model on the golden prompts: 1 of 2 answerable prompts cited validly,
-the other fabricated a quote; gpt-4o-mini: 1 of 2, the other wrapped quotes
-in quotation marks. Results in `results/smoke/`.
+The sample is small. It is a baseline to beat, not a benchmark. The raw
+replies and the re-score are in `results/phase0/`.
 
+Measured on the RTX 3060 12 GB (2026-10-12): vLLM 0.31 serves the 4B in bf16
+at 10.9 GB with torch.compile and CUDA graphs (FlashInfer sampler off, no
+CUDA toolkit in WSL). QLoRA r=16 trains the 4B at about 600 tokens/s (3.4 GB
+peak) and the 1.7B at about 1,300 tokens/s (1.8 GB peak). From those figures
+a 3,000-example epoch is about 2.8 h on the 4B, and a 1,000-example ablation
+epoch is about 25 min on the 1.7B. `results/smoke/` holds the 2026-10-12
+smoke records; they were written under the earlier contract hash `943f4e1c…`
+(before the lenient quote rule) and are kept as recorded.
 
-1. Windows: move the distro to D:, write `.wslconfig`, `wsl --shutdown`,
-   confirm `free -g` inside Ubuntu shows about 10 GB.
-2. Ubuntu: `apt` build tools, `uv`, Python 3.12. Venv at `~/.venvs/ragft` and
-   `HF_HOME=~/hf` on the Linux filesystem, because `/mnt/c` is slow. The code
-   stays in `/mnt/d/dev/RAG/rag-finetune` so the Windows IDE and git keep
-   working.
-3. `pyproject.toml` in `rag-finetune`: install `vllm` first (it pins torch),
-   then trl, peft, bitsandbytes, datasets, accelerate, wandb,
-   huggingface_hub, rank-bm25, openai, pytest. FlashAttention 2 is optional;
-   start with SDPA.
-4. Run `tests/test_contract.py` from the venv, plus a `torch.cuda` check.
-5. `ragft/client.py`: the one OpenAI-compatible chat client every later eval
-   uses. Prove it against
-   `vllm serve Qwen/Qwen3-4B-Instruct-2507 --served-model-name rag-grounded
-   --max-model-len 8192 --gpu-memory-utilization 0.9 --max-num-seqs 4
-   --api-key dev` by streaming a contract golden prompt through it. The reply
-   must pass `scan_citations`.
-6. `ragft/smoke_train.py`: 4-bit load, chat template printed, 50 SFT steps
-   with completion-only loss, one batch of masked labels printed, tokens per
-   second and peak VRAM logged to W&B. Run on the 4B and the 1.7B.
-7. When OpenAI credits land: `npm run eval` (HNSW gate, expect hybrid
-   1.000 / 0.944), then the in-app end-to-end check with `CHAT_BASE_URL`
-   pointing at vLLM.
+**Phase 1 (in progress).**
 
-**Revised Phase 0 exit:** contract test green on Linux; the base model served
-on the 3060 answers a contract golden prompt with a valid citation through
-`ragft/client.py`; a smoke training run is logged. Item 7 completes the
-original exit the day credits arrive.
+- Corpus collected 2026-10-13: 101 public documents (45 PDFs) in 16
+  libraries, 12,735 chunks produced by the app's own ingestion. Report in
+  `results/phase1/corpus-report.md`.
+- Build pipeline implemented: retrieval simulation, teacher generation with
+  an on-disk cache, repair of near-miss citations, the filter chain, the
+  split by library and the orchestrating script. Unit tests: 74 pytest tests
+  on 2026-12-28.
+- The three fixes queued after the first dry run are done (2026-11-06):
+  near-miss repair in `ragft/filters.py`, the two-part question prompt for
+  two-gold examples, and the thread pool in `scripts/build_dataset.py`.
+- Dry runs with gpt-4o-mini as teacher: 9 of 30 candidates kept on
+  2026-10-23; 90 of 101 kept (89.1%) on 2026-11-06. The dry-run files are
+  local and untracked.
 
-**Needs the user (updated 2026-10-12):** OpenAI credits, HF token and W&B key
-are now in place. New blocker: the Supabase project is paused or gone (both
-pooler URLs answer `tenant not found`). Restore it in the Supabase dashboard;
-until then the HNSW gate, `npm run eval:generation` and the in-app check
-cannot run.
+Remaining for the Phase 1 exit:
 
-**Timeline:** Phase 0 runs 2026-10-11 to 10-14. Starting Phase 1 corpus
-collection in parallel (it needs no API) keeps the finish near 2026-11-20.
-The original first-half-of-November target needs Phases 1 and 2 compressed.
+1. Read the latest dry run by hand.
+2. Run the full build (`scripts/build_dataset.py --target 3000`).
+3. Write the dataset card. It does not exist yet.
+4. Push to the Hub. `scripts/push_dataset.py` is not written yet.
+
+**Open decisions (owner).** None of these has been acted on in the code.
+
+- **Teacher, baseline and default answer model.** OpenAI's deprecations page,
+  checked 2026-12-28, lists `gpt-4o-mini` and `gpt-4o-mini-2024-07-18` for
+  shutdown on 2027-01-14 (notice dated 2026-10-14) and names `gpt-6-luna` as
+  the replacement. gpt-4o-mini is the app's default answer model, the dataset
+  teacher and the Phase 0 baseline, and the code still uses it everywhere.
+  To decide before more dataset work: finish the teacher generation and
+  freeze the baseline answers before that date, or switch the teacher and
+  repeat the dry run. One dataset must not mix teachers. The replacement
+  model has not been tried in this repo.
+- **Re-chunk before the full build.** The app's chunker drops the separator
+  it splits on, and PDF extraction leaves page-joiner markers such as
+  `-- 1 of 2 --` in the chunk text. Both fixes change ingestion output, so
+  they belong in one event: fix both, re-export the corpus, repeat the dry
+  run, then build. Chunk size and overlap stay as they are, so the contract
+  hash is not affected.
+- **Build sizing.** With the per-document cap on gold chunks, the default
+  `--target 3000 --oversample 1.5` plan can ask for more gold chunks than the
+  pool holds. The build now warns and records this in its stats. The
+  oversample default was chosen when the kept rate was far lower than 89%.
+  Both values are to be set before the full build.
+- **Base model.** Qwen3.5-4B is supported by stable vLLM and transformers
+  releases, so the reason recorded on 2026-10-11 for rejecting it (support
+  only on `main`) no longer holds. The decision to stay on
+  Qwen3-4B-Instruct-2507 stands for other reasons: it is text-only and
+  non-thinking, and it is the model measured on this GPU and in the Phase 0
+  baseline. Re-check once at the start of Phase 3. Model choices were last
+  verified on 2026-10-11.
+- **Python stack.** `requirements.lock.txt` is about 12 weeks old (vLLM 0.31;
+  0.36 is current). Upgrade at a phase boundary, after the dataset is pushed
+  and before Phase 2 and 3, and move vLLM, torch and transformers as one set.
+  `scripts/serve.sh` carries workarounds tied to vLLM 0.31.
+- **Retrieval with several users.** The app's dense search filters by user
+  after an approximate HNSW scan, which can return too few candidates once
+  more than one user has chunks. The single-user eval cannot show this. It
+  is an app-side item.
+- **License.** The repository has no LICENSE file yet. The corpus documents
+  keep their own licenses, listed in `data/corpus-manifest.json`.
 
 ## 1. Verdict
+
+*Sections 1 to 3 record the scan of 2026-09-16. "Today" in them means that
+date. Line numbers and package versions are as they were then; the fixes in
+the tables have been applied (section 8).*
 
 The idea fits the app. There is exactly one generation call site, the prompt is
 a pure module, the citation format and refusal rule already exist, and the app
@@ -120,7 +137,7 @@ and the fixes are folded into the phases in section 7.
 | Chunking 1000 / 200 | True | `src/lib/rag/chunking.ts:1-2` |
 | Refusal behavior is specified | True | System prompt rules 1 and 5 |
 | `gpt-4o-mini` still served | True | Models endpoint returned 200 today |
-| OpenAI integration is usable now | **False** | Chat call returned 429 `credit_balance_exhausted` today |
+| OpenAI integration is usable now | **False** at scan time | Chat call returned 429 `credit_balance_exhausted` on 2026-09-16; credits added 2026-10-12 |
 | App is in production | **False** | README: "Not yet deployed publicly" |
 
 One finding changes the GPU plan: this machine has an **RTX 3060 12 GB**. It is
@@ -166,27 +183,28 @@ A Colab or Kaggle T4 has neither bf16 nor FlashAttention 2.
 | 16 | vLLM behind a FastAPI `/v1/chat/completions` endpoint | vLLM already ships an OpenAI-compatible FastAPI server. Re-implementing it is redundant and tends to break SSE streaming. | `vllm serve` plus a thin FastAPI **gateway**: auth, metrics, health, SSE passthrough |
 | 17 | Benchmark "in the actual app" | `/api/chat` is behind Clerk and a 200 chats/day limit | Benchmark through a script that reuses the same modules, like `scripts/eval.ts` does |
 
-Local tooling gaps: vLLM needs Linux. WSL2 is not installed, Docker is not
-installed, and the only Python is 3.13.
+Local tooling gaps at scan time: vLLM needs Linux, WSL2 was not installed,
+Docker was not installed, and the only Python was 3.13. WSL2 with Ubuntu and
+a uv-managed Python 3.12 were in place by 2026-10-11.
 
-## 4. Blockers to clear before Phase 0
+## 4. Blockers (all cleared by 2026-10-13)
 
-1. **Add OpenAI credits.** About $20 covers generation, judging and baselines.
-   This also unblocks the pending `npm run eval` regression gate for the HNSW
-   index. Run that gate first so the retrieval baseline is confirmed.
-2. **Restore the Aurora fixture.** It was deleted in `6ba562d`, and the README
-   still points at `test-fixtures/` and `handoff.md`. It is the best held-out,
-   prod-realistic test document.
+1. **Add OpenAI credits.** Done 2026-10-12. About $20 covers generation,
+   judging and baselines. The `npm run eval` regression gate for the HNSW
+   index passed on 2026-10-13 (hybrid 1.000 / 0.944).
+2. **Restore the Aurora fixture.** Done 2026-09-16. It had been deleted in
+   `6ba562d`. It is the best held-out, prod-realistic test document.
    ```bash
    mkdir -p rag-knowledge-base/test-fixtures
    git show d7e4848:rag-knowledge-base/test-fixtures/aurora-notebook-handbook.md > rag-knowledge-base/test-fixtures/aurora-notebook-handbook.md
    ```
-3. **Rotate the Supabase DB password.** It is still the transcript-exposed one.
-   Do it before this repo becomes a resume link.
+3. **Rotate the Supabase DB password.** Done 2026-09-21, and reset again on
+   2026-10-13 when the project was restored.
 4. **Install WSL2** (`wsl --install`, reboot), Ubuntu, `uv`, and a Python 3.12
-   venv. Keep the HF cache on the Linux side.
-5. **Watch disk.** C: has 84 GB free. Budget about 50 GB for the env, two base
-   models and the merged model.
+   venv. Done 2026-10-11. The HF cache is on the Linux side.
+5. **Watch disk.** Done: the WSL distro image moved to a second drive on
+   2026-10-11 and the repository on 2026-10-30. Budget about 50 GB for the
+   env, two base models and the merged model.
 
 ## 5. Decisions made (change any of these before starting)
 
@@ -198,9 +216,17 @@ installed, and the only Python is 3.13.
   number that the cost claim needs.
 - **Base model:** choose at Phase 0 with this checklist: Apache-2.0 or MIT
   license, non-thinking instruct variant, supported by vLLM + TRL +
-  bitsandbytes, 8k or more context. As of my knowledge, Qwen3-4B-Instruct-2507
-  passes all four. Use a 1.5B to 2B sibling for fast ablations. Verify what is
-  current before committing.
+  bitsandbytes, 8k or more context. Chosen 2026-10-11:
+  **Qwen3-4B-Instruct-2507** (text-only, non-thinking), which passes all four.
+  Ablation sibling: Qwen3-1.7B with `enable_thinking=false` in both the
+  training template and serving; fallback Qwen2.5-1.5B-Instruct.
+  Qwen3.5-4B was rejected on 2026-10-11 because it then needed transformers
+  and vLLM from `main`. That reason is outdated: stable releases support it
+  now. It is still not the choice, because it is a larger multimodal model
+  with a vision encoder and no non-thinking instruct variant was found, and
+  because every measurement so far (serving footprint, training throughput,
+  Phase 0 baseline) was taken on Qwen3-4B-Instruct-2507. Re-check once at the
+  start of Phase 3.
 - **System prompt:** keep the full `SYSTEM_PROMPT` at inference for the
   fine-tuned model. Every provider then sees identical input, and the
   comparison stays fair.
@@ -222,7 +248,7 @@ through `ragft/contract.py`. It contains:
   closing `**`.
 - chunk size, overlap, top-k, temperature, max output tokens
 - three golden `(chunks, question) -> rendered prompt` samples
-- six golden citation cases with the app's verdict for each citation
+- seven golden citation cases with the app's verdict for each citation
 - a sha256 of all of the above
 
 Two guards keep it honest, and both are in place:
@@ -295,7 +321,8 @@ embeddings still going to OpenAI, and `npm test` passes.
 #### Phase 1 build design (decided 2026-10-23)
 
 Decisions: teacher stays gpt-4o-mini (cost; the filter chain enforces
-faithfulness regardless). Judge: a different, newer small OpenAI model,
+faithfulness regardless; see the open decision in the status block, OpenAI
+retires this model on 2027-01-14). Judge: a different, newer small OpenAI model,
 validated on 50 hand labels. Held out by library: test = `health-guides`
 (PDFs) and `wikipedia-technology` (text) plus the Aurora slice; validation =
 `rust-book`; the other 13 libraries train. Hub: private dataset
@@ -309,14 +336,17 @@ Modules, all reading the contract rather than re-typing it:
 |---|---|
 | `ragft/corpus.py` | chunks.jsonl + manifest → documents with library, filename, title, neighbor links (chunk index ±1); `-partNofM` files map back to their manifest entry |
 | `ragft/retrieval_sim.py` | stdlib BM25 per library; answerable context = gold chunk(s) + plausible same-library chunks, gold position shuffled; hard negative = top-k with the gold chunk and its overlapping neighbors removed; about 10% short contexts; about 30% title-style document names |
-| `ragft/teacher.py` | question generation from a gold chunk, then answer generation through `build_messages` with the production system prompt; five example types in the plan's mix; second call confirms each negative |
-| `ragft/filters.py` | the filter chain with a counter per filter, written to the stats file |
+| `ragft/teacher.py` | question generation from a gold chunk, then answer generation through `build_messages` with the production system prompt; a second call confirms each negative; every call is cached on disk |
+| `ragft/filters.py` | repair of near-miss citations (exact document name, exact source span), then the filter chain with a counter per filter, written to the stats file |
 | `ragft/split.py` | split by library; writes train/val/test JSONL |
-| `scripts/build_dataset.py` | orchestrates sampling, generation, filtering, splitting, stats and the dataset card; `scripts/push_dataset.py` uploads to the Hub |
+| `scripts/build_dataset.py` | orchestrates sampling, generation, repair, filtering, splitting and stats for the five example types in the mix above (multi-turn has three variants) |
+| Dataset card | not written yet |
+| `scripts/push_dataset.py` (Hub upload) | not written yet |
 
 Budget: under $10 of OpenAI usage for about 4,500 generated candidates.
 Order of work: corpus + retrieval simulation with tests (no API), then
-teacher on a 50-example dry run read by hand, then the full build.
+teacher dry runs read by hand, then the full build. The dry runs were run
+with 30 candidates (2026-10-23) and about 100 candidates (2026-11-06).
 
 ### Phase 2: baseline eval (4 to 5 days)
 
@@ -386,8 +416,9 @@ the latency and cost table is recorded.
 
 ### Phase 6: packaging (3 to 4 days)
 
-- A root README indexing both projects. The `rag-finetune` README gets the
-  results table, ablation chart and reproduction steps.
+- A root README indexing both projects. The `rag-finetune` README (a landing
+  page since 2026-12-28) gets the results table, ablation chart and
+  reproduction steps once those results exist.
 - Fix the stale README references in `rag-knowledge-base`.
 - Hub links for model, adapter and dataset, each carrying the contract hash.
 
@@ -445,9 +476,12 @@ Next APIs. These changes stay inside the AI SDK and pure modules.
 | One to two hours of rented L4 or A10G | about $5 |
 | Everything else | free |
 
-About 6 to 7 weeks part-time from 2026-09-17, landing in the first half of
-November. That is roughly 4 days more than the original, spent on the seam, the
-multi-turn data and the judge validation.
+About 6 to 7 weeks of part-time work in total, by the per-phase durations in
+section 7. That is roughly 4 days more than the original plan, spent on the
+seam, the multi-turn data and the judge validation. No calendar date is
+attached: work started on 2026-09-17, is done in part-time sessions with gaps
+between them, and stood in Phase 1 on 2026-12-28. The status block at the top
+records where each phase stands.
 
 ## 11. What the resume bullets can honestly say
 

@@ -124,7 +124,7 @@ const GOLDEN_PROMPT_INPUTS: Array<{
       },
       {
         documentName: "support-faq.txt",
-        content: "  Phone support: 1-800-287-6721 (Mon–Fri, 8am–8pm ET).  ",
+        content: "  Phone support:\u00a01-800-287-6721 (Mon–Fri, 8am–8pm ET).  ",
       },
     ],
   },

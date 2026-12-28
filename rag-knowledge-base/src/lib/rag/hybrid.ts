@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { embed } from "@/lib/rag/embeddings";
-import type { RetrievedChunk } from "@/lib/rag/retrieve";
+import { denseSearch, type RetrievedChunk } from "@/lib/rag/retrieve";
 import { RETRIEVE_DEFAULT_K } from "@/lib/rag/retrievalConfig";
 
 // Why: hybrid retrieval combines dense (semantic, embedding-based) and sparse
@@ -35,11 +35,13 @@ export async function hybridRetrieve(
 
   const candidateN = k * CANDIDATE_MULTIPLIER;
 
-  // Why: run dense + sparse in parallel; both are single round-trips.
+  // Why: run dense + sparse in parallel; both are single round-trips. The
+  // dense arm is the same query the dense-only baseline runs (denseSearch in
+  // retrieve.ts), so an index or filter change lands in both strategies.
   const queryEmbedding = await embed(trimmed);
 
   const [denseRows, sparseRows] = await Promise.all([
-    denseCandidates(userId, queryEmbedding, candidateN),
+    denseSearch(userId, queryEmbedding, candidateN),
     sparseCandidates(userId, trimmed, candidateN),
   ]);
 
@@ -55,44 +57,11 @@ export async function hybridRetrieve(
   }));
 }
 
-export type Row = {
-  chunkId: string;
-  content: string;
-  index: number;
-  documentId: string;
-  documentName: string;
-  similarity: number;
-};
-
-async function denseCandidates(
-  userId: string,
-  queryEmbedding: number[],
-  limit: number,
-): Promise<Row[]> {
-  return prisma.$queryRawUnsafe<Row[]>(
-    `SELECT
-       c.id            AS "chunkId",
-       c.content       AS "content",
-       c.index         AS "index",
-       c."documentId"  AS "documentId",
-       d.name          AS "documentName",
-       1 - (c.embedding <=> $2::vector) AS "similarity"
-     FROM "Chunk" c
-     JOIN "Document" d ON d.id = c."documentId"
-     WHERE d."userId" = $1
-     ORDER BY c.embedding <=> $2::vector
-     LIMIT $3`,
-    userId,
-    JSON.stringify(queryEmbedding),
-    limit,
-  );
-}
-
 async function sparseCandidates(
   userId: string,
   query: string,
   limit: number,
-): Promise<Row[]> {
+): Promise<RetrievedChunk[]> {
   // Why: `websearch_to_tsquery` AND-joins terms — that misses too many real
   // hits when the query has words that don't appear in the target chunk
   // (e.g. "What is AuroraCare+ and how much does it *cost*?" against a
@@ -103,7 +72,7 @@ async function sparseCandidates(
   const tsquery = buildTsQuery(query);
   if (!tsquery) return [];
 
-  return prisma.$queryRawUnsafe<Row[]>(
+  return prisma.$queryRawUnsafe<RetrievedChunk[]>(
     `SELECT
        c.id            AS "chunkId",
        c.content       AS "content",
@@ -135,16 +104,18 @@ export function buildTsQuery(query: string): string {
     .replace(/[^a-z0-9+\-\s]/g, " ")
     .split(/\s+/)
     .filter((t) => t.length > 1)
-    // Escape trailing plus so tsquery doesn't parse it as a prefix operator.
-    // Same for hyphens at the start (which mean NOT).
+    // Strip trailing plus signs and leading hyphens (a leading hyphen would
+    // read as NOT).
     .map((t) => t.replace(/^-+|[+]+$/g, ""))
     .filter((t) => t.length > 1);
   return tokens.join(" | ");
 }
 
 // Exported for unit tests.
-export function reciprocalRankFusion(lists: Row[][]): Row[] {
-  const scores = new Map<string, { row: Row; score: number }>();
+export function reciprocalRankFusion(
+  lists: RetrievedChunk[][],
+): RetrievedChunk[] {
+  const scores = new Map<string, { row: RetrievedChunk; score: number }>();
   for (const list of lists) {
     list.forEach((row, i) => {
       const rank = i + 1;

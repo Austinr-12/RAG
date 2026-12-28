@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildTsQuery, reciprocalRankFusion, type Row } from "./hybrid";
+import { buildTsQuery, reciprocalRankFusion } from "./hybrid";
+import type { RetrievedChunk } from "./retrieve";
 
 describe("buildTsQuery", () => {
   it("OR-joins meaningful tokens", () => {
@@ -20,7 +21,7 @@ describe("buildTsQuery", () => {
     }
   });
 
-  it("strips trailing plus (prefix operator) and leading hyphen (NOT)", () => {
+  it("strips trailing plus signs and leading hyphens (NOT)", () => {
     expect(buildTsQuery("AuroraCare+ -exclude")).toBe("auroracare | exclude");
   });
 
@@ -34,7 +35,7 @@ describe("buildTsQuery", () => {
   });
 });
 
-function row(chunkId: string): Row {
+function row(chunkId: string): RetrievedChunk {
   return {
     chunkId,
     content: `content-${chunkId}`,

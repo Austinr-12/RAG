@@ -16,43 +16,47 @@ import {
 // Why: pdf-parse pulls in pdfjs + canvas which are Node-only; being explicit
 // prevents an accidental edge-runtime regression if a parent segment opts in.
 export const runtime = "nodejs";
-// Why: embedding 50-chunk docs can take ~20s of OpenAI time.
+// Why: a max-size (500-chunk) upload is 5 embedding requests plus one large
+// INSERT; allow headroom.
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
-  const user = await requireUser();
-  if (!user) return unauthenticated();
-
-  const minuteCheck = await checkRateLimit(
-    BUCKETS.uploadMinute,
-    user.id,
-    UPLOAD_LIMITS.perMinute,
-    60_000,
-  );
-  if (!minuteCheck.ok) {
-    return tooMany(minuteCheck.retryAfterSec, "Too many uploads. Slow down.");
-  }
-  const dayCheck = await checkRateLimit(
-    BUCKETS.uploadDay,
-    user.id,
-    UPLOAD_LIMITS.perDay,
-    24 * 60 * 60_000,
-  );
-  if (!dayCheck.ok) {
-    return tooMany(dayCheck.retryAfterSec, "Daily upload limit reached.");
-  }
-
-  const docCount = await prisma.document.count({ where: { userId: user.id } });
-  if (docCount >= UPLOAD_LIMITS.maxDocumentsPerUser) {
-    return NextResponse.json(
-      {
-        error: `Document quota reached (${UPLOAD_LIMITS.maxDocumentsPerUser}). Delete some before uploading more.`,
-      },
-      { status: 409 },
-    );
-  }
-
+  // Why: auth, the rate-limit checks and the quota count sit inside the try
+  // too — a database or limiter failure there must produce the same logged,
+  // JSON-shaped 500 the client expects, as GET/DELETE in ../route.ts do.
   try {
+    const user = await requireUser();
+    if (!user) return unauthenticated();
+
+    const minuteCheck = await checkRateLimit(
+      BUCKETS.uploadMinute,
+      user.id,
+      UPLOAD_LIMITS.perMinute,
+      60_000,
+    );
+    if (!minuteCheck.ok) {
+      return tooMany(minuteCheck.retryAfterSec, "Too many uploads. Slow down.");
+    }
+    const dayCheck = await checkRateLimit(
+      BUCKETS.uploadDay,
+      user.id,
+      UPLOAD_LIMITS.perDay,
+      24 * 60 * 60_000,
+    );
+    if (!dayCheck.ok) {
+      return tooMany(dayCheck.retryAfterSec, "Daily upload limit reached.");
+    }
+
+    const docCount = await prisma.document.count({ where: { userId: user.id } });
+    if (docCount >= UPLOAD_LIMITS.maxDocumentsPerUser) {
+      return NextResponse.json(
+        {
+          error: `Document quota reached (${UPLOAD_LIMITS.maxDocumentsPerUser}). Delete some before uploading more.`,
+        },
+        { status: 409 },
+      );
+    }
+
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File)) {
@@ -62,7 +66,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "File is empty" }, { status: 400 });
     }
     if (file.size > UPLOAD_LIMITS.maxBytes) {
-      return NextResponse.json({ error: "File exceeds 10MB limit" }, { status: 413 });
+      return NextResponse.json(
+        { error: `File exceeds ${UPLOAD_LIMITS.maxBytes / (1024 * 1024)}MB limit` },
+        { status: 413 },
+      );
     }
     // Why: browser-reported file.type is sometimes empty (.md on Windows); fall back to extension.
     const mime = file.type || inferMimeType(file.name);

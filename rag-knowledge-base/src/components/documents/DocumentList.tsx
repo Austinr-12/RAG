@@ -37,6 +37,7 @@ export function DocumentList({ refreshKey }: Props) {
   }, [refreshKey]);
 
   async function remove(id: string) {
+    setError(null);
     setDeletingId(id);
     // Why: optimistic remove — snapshot prior state so we can restore on failure.
     const snapshot = docs;
@@ -68,59 +69,77 @@ export function DocumentList({ refreshKey }: Props) {
       </div>
     );
   }
+  // Why: once a list has loaded, a failed delete or refetch must stay visible
+  // next to it — the optimistic row just reappearing reads as "nothing
+  // happened".
+  const errorBanner = error ? (
+    <div
+      role="alert"
+      className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+    >
+      {error}
+    </div>
+  ) : null;
+
   if (docs && docs.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-zinc-200 p-8 text-center text-sm text-zinc-500 dark:border-zinc-800">
-        No documents yet — upload one above to get started.
-      </div>
+      <>
+        {errorBanner}
+        <div className="rounded-2xl border border-dashed border-zinc-200 p-8 text-center text-sm text-zinc-500 dark:border-zinc-800">
+          No documents yet — upload one above to get started.
+        </div>
+      </>
     );
   }
 
   return (
-    <ul className="overflow-hidden rounded-2xl border border-zinc-200 divide-y divide-zinc-200 dark:border-zinc-800 dark:divide-zinc-800">
-      {docs!.map((d) => (
-        <li
-          key={d.id}
-          className="group flex items-center gap-4 bg-white px-4 py-3 transition hover:bg-zinc-50 dark:bg-zinc-950 dark:hover:bg-zinc-900"
-        >
-          <div className="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4"
-              aria-hidden
-            >
-              <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
-              <path d="M14 3v6h6" />
-            </svg>
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{d.name}</p>
-            <p className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
-              <span>
-                {d.chunkCount} chunk{d.chunkCount === 1 ? "" : "s"}
-              </span>
-              <span aria-hidden className="text-zinc-300 dark:text-zinc-700">
-                ·
-              </span>
-              <span>{formatDate(d.createdAt)}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={deletingId === d.id}
-            onClick={() => void remove(d.id)}
-            className="rounded-full px-3 py-1.5 text-sm text-zinc-500 opacity-0 transition hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+    <>
+      {errorBanner}
+      <ul className="overflow-hidden rounded-2xl border border-zinc-200 divide-y divide-zinc-200 dark:border-zinc-800 dark:divide-zinc-800">
+        {docs!.map((d) => (
+          <li
+            key={d.id}
+            className="group flex items-center gap-4 bg-white px-4 py-3 transition hover:bg-zinc-50 dark:bg-zinc-950 dark:hover:bg-zinc-900"
           >
-            {deletingId === d.id ? "Deleting…" : "Delete"}
-          </button>
-        </li>
-      ))}
-    </ul>
+            <div className="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden
+              >
+                <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+                <path d="M14 3v6h6" />
+              </svg>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{d.name}</p>
+              <p className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
+                <span>
+                  {d.chunkCount} chunk{d.chunkCount === 1 ? "" : "s"}
+                </span>
+                <span aria-hidden className="text-zinc-300 dark:text-zinc-700">
+                  ·
+                </span>
+                <span>{formatDate(d.createdAt)}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={deletingId === d.id}
+              onClick={() => void remove(d.id)}
+              className="rounded-full px-3 py-1.5 text-sm text-zinc-500 opacity-0 transition hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+            >
+              {deletingId === d.id ? "Deleting…" : "Delete"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -86,6 +86,22 @@ export async function getConversation(
   return row ? toDto(row) : null;
 }
 
+/**
+ * Cheap ownership probe: true only when the conversation exists AND belongs
+ * to userId. Lets the chat route answer 404 before it spends an embedding
+ * call and a retrieval on a thread it could never write to.
+ */
+export async function conversationExists(
+  conversationId: string,
+  userId: string,
+): Promise<boolean> {
+  const row = await prisma.conversation.findFirst({
+    where: { id: conversationId, userId },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 export async function deleteConversation(
   conversationId: string,
   userId: string,

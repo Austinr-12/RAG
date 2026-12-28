@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_QUOTE_CHARS,
+  QUOTE_WRAPPER_PAIRS,
   extractCitations,
   parseCitationLine,
+  stripWrappingQuotes,
   verifyCitation,
 } from "./citations";
 import { SYSTEM_PROMPT } from "./prompt";
@@ -148,6 +150,26 @@ describe("verifyCitation", () => {
       sources,
     );
     expect(v).toMatchObject({ verbatim: true, verbatimStrict: false, valid: true });
+  });
+
+  // Why: every pair is exported through the prompt contract and mirrored on
+  // the Python side, so each one needs a test here — not just the two forms
+  // gpt-4o-mini happened to produce.
+  it.each(QUOTE_WRAPPER_PAIRS.map(([open, close]) => ({ open, close })))(
+    "strips the wrapper pair $open … $close",
+    ({ open, close }) => {
+      const wrapped = `${open}a one-year limited warranty${close}`;
+      expect(stripWrappingQuotes(wrapped)).toBe("a one-year limited warranty");
+      const v = verifyCitation(
+        { documentName: "handbook.md", quote: wrapped },
+        sources,
+      );
+      expect(v).toMatchObject({ verbatim: true, verbatimStrict: false, valid: true });
+    },
+  );
+
+  it("strips only one pair of wrapping marks", () => {
+    expect(stripWrappingQuotes("“‘nested’”")).toBe("‘nested’");
   });
 
   it("does not strip an unmatched quotation mark", () => {

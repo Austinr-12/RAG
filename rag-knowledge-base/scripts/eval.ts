@@ -11,7 +11,8 @@
 import { writeFileSync } from "node:fs";
 import { prisma } from "@/lib/prisma";
 import { hybridRetrieve } from "@/lib/rag/hybrid";
-import { RETRIEVE_DEFAULT_K, retrieve } from "@/lib/rag/retrieve";
+import { retrieve } from "@/lib/rag/retrieve";
+import { RETRIEVE_DEFAULT_K } from "@/lib/rag/retrievalConfig";
 import { AURORA_QUESTIONS } from "@/lib/eval/questions";
 import { comparisonMarkdown, runEval, type RetrieverFn } from "@/lib/eval/runner";
 import { resolveUserId } from "./lib/resolveUser";
@@ -79,6 +80,11 @@ function parseArgs(argv: string[]): CliArgs {
     if (a === "--user-email" && argv[i + 1]) out.userEmail = argv[++i];
     else if (a === "--user-id" && argv[i + 1]) out.userId = argv[++i];
     else if (a === "--k" && argv[i + 1]) out.k = Number(argv[++i]);
+  }
+  // Why: Number("abc") is NaN and would travel all the way into the SQL LIMIT.
+  if (out.k !== undefined && (!Number.isInteger(out.k) || out.k < 1)) {
+    console.error("--k must be a positive integer");
+    process.exit(1);
   }
   return out;
 }

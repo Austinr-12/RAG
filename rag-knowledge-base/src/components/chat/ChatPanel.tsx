@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useChat, type UseChatOptions } from "@ai-sdk/react";
+import { useChat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
+import { chatTransport } from "./chatTransport";
 import { MessageBubble } from "./MessageBubble";
 
 // Why: initialMessages come from the server as plain {role, content, id}.
@@ -18,6 +19,7 @@ type Props = {
 export function ChatPanel({ conversationId, initialMessages }: Props) {
   const router = useRouter();
   const [creatingNew, setCreatingNew] = useState(false);
+  const [newChatError, setNewChatError] = useState<string | null>(null);
 
   const hydrated: UIMessage[] = initialMessages.map((m) => ({
     id: m.id,
@@ -28,16 +30,19 @@ export function ChatPanel({ conversationId, initialMessages }: Props) {
   // Why: keying useChat by conversationId means the hook fully resets when we
   // switch to a new conversation (via "New chat" below). `messages` is the
   // initial-state option in v7 (not `initialMessages`).
-  const chatOptions: UseChatOptions<UIMessage> = {
+  //
+  // Why: sendMessage POSTs to /api/chat with the message list. The server
+  // needs conversationId to persist to the right thread, and in v7 extra body
+  // fields belong to the transport — `body` is NOT a top-level useChat option
+  // (it is dropped without a type error only if the options are cast). The
+  // transport is memoized per conversation; useChat always calls the latest one.
+  const transport = useMemo(() => chatTransport(conversationId), [conversationId]);
+
+  const { messages, sendMessage, status, error, stop } = useChat({
     id: conversationId,
     messages: hydrated,
-    // Why: sendMessage POSTs to /api/chat with the message list. Adding
-    // conversationId here means the server can persist to the right thread.
-    // The body prop is a top-level ChatInit option in v7.
-    body: { conversationId },
-  } as UseChatOptions<UIMessage>;
-
-  const { messages, sendMessage, status, error, stop } = useChat(chatOptions);
+    transport,
+  });
 
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -48,12 +53,13 @@ export function ChatPanel({ conversationId, initialMessages }: Props) {
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [messages, status]);
+  }, [messages, status, newChatError]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
+    setNewChatError(null);
     setInput("");
     await sendMessage({ text });
   }
@@ -61,24 +67,45 @@ export function ChatPanel({ conversationId, initialMessages }: Props) {
   async function newChat() {
     if (creatingNew) return;
     setCreatingNew(true);
+    setNewChatError(null);
     try {
       const res = await fetch("/api/conversations", { method: "POST" });
-      if (!res.ok) throw new Error(`Create failed (${res.status})`);
+      if (!res.ok) {
+        // Why: 429 (create rate limit) and 409 (conversation cap) carry a
+        // user-facing `error` message — surface it instead of a bare status.
+        const data = (await res.json().catch(() => null)) as {
+          error?: unknown;
+        } | null;
+        throw new Error(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : `Could not start a new chat (${res.status})`,
+        );
+      }
       // Why: server-render the new empty conversation so message state resets
       // cleanly. router.refresh() re-fetches the server component's data.
       router.refresh();
     } catch (err) {
       console.error(err);
+      setNewChatError(
+        err instanceof Error ? err.message : "Could not start a new chat",
+      );
     } finally {
       setCreatingNew(false);
     }
   }
 
+  const errorText =
+    newChatError ??
+    (error ? error.message || "Something went wrong. Try again." : null);
+
   return (
     <div className="flex h-[calc(100vh-3.5rem-6rem)] flex-col rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
         <span className="text-xs uppercase tracking-wide text-zinc-500">
-          {messages.length === 0 ? "New conversation" : `${messages.length} messages`}
+          {messages.length === 0
+            ? "New conversation"
+            : `${messages.length} message${messages.length === 1 ? "" : "s"}`}
         </span>
         <button
           type="button"
@@ -106,9 +133,12 @@ export function ChatPanel({ conversationId, initialMessages }: Props) {
             </div>
           </div>
         )}
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-            {error.message || "Something went wrong. Try again."}
+        {errorText && (
+          <div
+            role="alert"
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+          >
+            {errorText}
           </div>
         )}
       </div>

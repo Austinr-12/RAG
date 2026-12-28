@@ -17,8 +17,8 @@ Conventions:
 |---|---|
 | Code (git-tracked, edited from Windows) | `D:\dev\RAG\rag-finetune` = `/mnt/d/dev/RAG/rag-finetune` in Ubuntu (moved from C: on 2026-10-30) |
 | Ubuntu distro disk image | `D:\wsl\Ubuntu\ext4.vhdx` (moved from C: on 2026-10-11) |
-| WSL global config | `C:\Users\austi\.wslconfig` |
-| Python venv | `~/.venvs/ragft` in Ubuntu (Linux filesystem, not /mnt/c) |
+| WSL global config | `%USERPROFILE%\.wslconfig` |
+| Python venv | `~/.venvs/ragft` in Ubuntu (Linux filesystem, not `/mnt/<drive>`) |
 | Hugging Face cache | `~/hf` in Ubuntu (`HF_HOME`) |
 | Secrets | `rag-finetune/.env` (gitignored): `HF_TOKEN`, `WANDB_API_KEY`, `OPENAI_API_KEY` |
 | App contract file | `../rag-knowledge-base/contract/prompt-contract.json` |
@@ -27,19 +27,23 @@ Conventions:
 
 ### 2026-10-11 — Phase 0 kickoff
 
-- Machine audit done, findings and the start sequence written into the
-  `PLAN.md` status block. Summary: WSL 2.7.14 + Ubuntu 26.04.1 present and
-  fresh; GPU visible inside WSL; Ubuntu Python 3.14 (unsupported by vLLM);
-  WSL RAM capped at 7 GB; distro vhdx on C: with 44 GB free; OpenAI still
+- Machine audit done. (The audit and the Phase 0 start sequence first lived
+  in the `PLAN.md` status block; that block was replaced by a dated status on
+  2026-12-28 and this entry is the record.) Summary: WSL 2.7.14 + Ubuntu
+  26.04.1 present and fresh; RTX 3060 12 GB visible inside WSL; host driver
+  616.92 reports CUDA 13.4 (never install a Linux NVIDIA driver inside WSL);
+  Ubuntu Python 3.14, which vLLM 0.31 does not support (3.10 to 3.13, 3.12
+  recommended), so the venv uses a uv-managed 3.12; WSL RAM capped at 7 GB of
+  the host's 15.8 GB; distro vhdx on C: with 44 GB free; OpenAI still
   `429 credit_balance_exhausted`.
 - Base model decision re-verified: Qwen3-4B-Instruct-2507 headline,
   Qwen3-1.7B (thinking off) for ablations. Qwen3.5-4B rejected for now
   (needs transformers/vLLM from main, has a vision encoder).
 - **Step 1 done (Windows side).** `wsl --manage Ubuntu --move D:\wsl\Ubuntu`
-  moved the 1.4 GB distro image off C:. Wrote `C:\Users\austi\.wslconfig`
+  moved the 1.4 GB distro image off C:. Wrote `%USERPROFILE%\.wslconfig`
   (memory 10GB, swap 24GB at `D:\wsl\swap.vhdx`, localhostForwarding). After
   `wsl --shutdown`, Ubuntu shows 10 GB RAM, 24 GB swap, 955 GB free on `/`,
-  user `austin`, GPU visible.
+  GPU visible.
 - Scaffolding written: `pyproject.toml` (package `ragft`, Python 3.12,
   deps), `.env.example`, `.gitattributes` (LF for .sh/.py), and
   `scripts/setup-ubuntu.sh` (idempotent env setup, `--system` part as root).
@@ -93,23 +97,23 @@ Conventions:
   `/v1/models` answers 200 or the log shows a Traceback, `--stop` and
   `--status` subcommands. Log at `~/vllm.log`.
 - **GPU contention noted.** At 21:55 the GPU already had 3.2 GB in use by
-  Windows: `dwm` 4.6 GB reported by perf counters and a running Steam game
-  (GoWEDay, 2.6 GB). Serving the 4B in bf16 needs about 10 GB, so step 5
-  (vLLM serve + `smoke_serve.py`) waits for an idle GPU. Step 6 launched
-  anyway with `--steps 20` for the template and masking checks; its tokens/s
-  is contaminated by the game and must be re-measured on an idle GPU.
+  other processes on Windows. Serving the 4B in bf16 needs about 10 GB, so
+  step 5 (vLLM serve + `smoke_serve.py`) waits for an idle GPU. Step 6
+  launched anyway with `--steps 20` for the template and masking checks; its
+  tokens/s is contaminated by the other GPU load and must be re-measured on
+  an idle GPU.
   Launched with `scripts/run-bg.sh smoke4b python scripts/smoke_train.py
   --no-wandb --steps 20`, log `~/smoke4b.log`, ends with `EXIT=<code>`.
 
 ### 2026-10-11 evening — paused
 
-- The Claude session ended while `smoke4b` was running; WSL shut down with it
-  and the detached run died before flushing anything (`~/smoke4b.log` is
-  0 bytes). **The training smoke test has not run yet.** Fix applied:
+- The session that launched `smoke4b` ended while it was running; WSL shut
+  down with it and the detached run died before flushing anything
+  (`~/smoke4b.log` is 0 bytes). **The training smoke test has not run yet.** Fix applied:
   `scripts/run-bg.sh` now exports `PYTHONUNBUFFERED=1` so partial output
   survives a kill.
-- Paused at the user's request (GPU is needed for gaming tonight). WSL shut
-  down with `wsl --shutdown`; nothing of ours is running.
+- Paused: the GPU was needed elsewhere. WSL shut down with `wsl --shutdown`;
+  nothing of ours is running.
 - Phase 0 state: steps 1 to 4 done, step 5 (serve + `smoke_serve.py`) and
   step 6 (`smoke_train.py` on 4B and 1.7B) not started, step 7 waits on
   OpenAI credits.
@@ -132,7 +136,7 @@ Conventions:
 6. Still needed from the user: OpenAI credits (about $20), `HF_TOKEN` and
    `WANDB_API_KEY` in `rag-finetune/.env`.
 - **Shutdown gotcha, fixed.** `wsl --shutdown` kept being undone within
-  seconds. Cause: the three `run_in_background` PowerShell wait loops from the
+  seconds. Cause: the three background PowerShell wait loops from the
   earlier session (install, download, smoke4b) outlived that session and kept
   running `wsl -d Ubuntu -- grep ...` every 20 s, which boots the VM. Stopped
   them by PID, then `wsl --shutdown` held. Lesson: before pausing, kill
@@ -157,8 +161,8 @@ Conventions:
   (likely the free-tier project was paused after three idle weeks).
 - **Database unreachable, user action needed.** Both `DATABASE_URL` (pooler
   :6543) and `DIRECT_URL` (pooler :5432) return
-  `(ENOTFOUND) tenant/user postgres.rcmwbfirmelhbnokqiuu not found` from
-  `aws-1-us-west-1.pooler.supabase.com`. That is Supavisor saying the project
+  `(ENOTFOUND) tenant/user postgres.<project-ref> not found` from
+  `<region>.pooler.supabase.com`. That is Supavisor saying the project
   does not exist on that pooler: a free-tier project paused after inactivity
   (last verified 2026-09-21), or deleted. Fix: restore the project in the
   Supabase dashboard, then re-run `npm run eval`. If the project was
@@ -382,7 +386,7 @@ Conventions:
   | earth-and-space (USGS, NASA) | 4 | 4 | 313 |
   | python-tutorial (PSF) | 8 | 0 | 309 |
   | django-docs (BSD) | 7 | 0 | 273 |
-  | us-founding-documents (Gutenberg, Federalist in 4 parts) | 6 (9 files) | 0 | ~700 |
+  | us-founding-documents (Gutenberg, Federalist in 4 parts) | 6 (9 files) | 0 | 1845 |
   | rust-book (MIT/Apache) | 8 | 0 | 195 |
   | copyright-office | 7 | 7 | 138 |
   | home-hazards (EPA) | 4 | 4 | 133 |
@@ -436,43 +440,150 @@ Conventions:
   4. 100-candidate dry run read by hand, then `--target 3000`, then
      `scripts/corpus_stats.py`-style review of `results/phase1/dataset-stats.json`.
 
-### 2026-10-30 — relocating the project and VS Code to D:
+### 2026-10-30 — repository moved to D:
 
-- C: was down to 3.5 GB free (Marvel Rivals 90 GB and a 110 GB stalled
-  Steam download were the real cause; the user removed Marvel Rivals).
-  `node_modules` and `.next` deleted here (reinstalled by the move script).
-- Move script `D:\dev\move-to-d.ps1` (+ `move-to-d-wsl.sh`), run by the user
-  with every VS Code window closed
-  (`powershell -ExecutionPolicy Bypass -File D:\dev\move-to-d.ps1`). It
-  moved the repo to `D:\dev\RAG`, rewrote the old `/mnt/c` repo path to
-  `/mnt/d/dev/RAG` in `rag-finetune/scripts/*.sh`, this file and the Ubuntu
-  `ragft` alias, reinstalled VS Code into `D:\Programs\Microsoft VS Code`,
-  moved VS Code user data and extensions to `D:\VSCodeData` behind
-  junctions, ran `npm ci`, and reopened VS Code on `D:\dev\RAG`.
-  Log: `D:\dev\move-to-d.log`. The first attempt (19:57) stopped on
-  robocopy exit 9; the rerun (20:00) found every file already on D: and
-  finished the remaining steps. Nothing is missing (see below).
-- Claude memory notes copied to the new project key (`d--dev-RAG`) with a
-  relocation note, so the first session on D: has the same context.
-
-**First session on D: (2026-10-30, later that evening) — move verified:**
-
-- `git status`: this file and the four `.sh` path rewrites, plus `PLAN.md`
-  and `requirements.lock.txt`, whose `/mnt/c` paths were outside the
-  script's file list (rewritten by hand). `C:\dev\RAG` is gone, `git fsck`
-  is clean, all 101 manifest documents are in `data/raw` (the Federalist
-  Papers as four parts), both `.env` files are intact, and every file is
-  still LF (`git ls-files --eol`).
-- `check-env.sh` in Ubuntu: full stack, CUDA 13.0, RTX 3060 with 1.1 GB of
-  12 GB used. Windows `python tests/*.py`: 28 passed. `npm test`: 95
-  passed. The `ragft` alias points at `/mnt/d`. VS Code runs from
-  `D:\Programs\Microsoft VS Code` with `%APPDATA%\Code` and
-  `~\.vscode\extensions` junctioned into `D:\VSCodeData`. C: has 98 GB free.
-- Fixed: the venv's editable install of `ragft` still mapped to
-  `/mnt/c/dev/RAG/rag-finetune/ragft` (pip's `__editable__` finder stores
-  an absolute path, which the move script could not know about), so
-  `import ragft` from `scripts/` would have failed. Re-pointed with
+- The repository moved from `C:\dev\RAG` to `D:\dev\RAG` because C: was
+  full. `node_modules` and `.next` were deleted before the move and
+  reinstalled with `npm ci` afterwards.
+- The old `/mnt/c` repo path was rewritten to `/mnt/d/dev/RAG` in
+  `rag-finetune/scripts/*.sh`, this file and the Ubuntu `ragft` alias by the
+  move script, and by hand in `PLAN.md` and `requirements.lock.txt`, which
+  were outside the script's file list.
+- Move verified the same evening: `git fsck` clean, all 101 manifest
+  documents present in `data/raw` (the Federalist Papers as four parts),
+  both `.env` files intact, every file still LF (`git ls-files --eol`).
+  `check-env.sh` in Ubuntu: full stack, CUDA 13.0, RTX 3060 with 1.1 GB of
+  12 GB used. Windows `python tests/*.py`: 28 passed. `npm test`: 95 passed.
+- **Fixed: stale editable install.** The venv's editable install of `ragft`
+  still mapped to `/mnt/c/dev/RAG/rag-finetune/ragft`. pip's `__editable__`
+  finder stores an absolute path, which a path rewrite over the repo cannot
+  reach, so `import ragft` from `scripts/` would have failed. Re-pointed with
   `pip install --no-deps -e .` from `/mnt/d`; imports resolve to D: now.
-- Leftovers that can be deleted: `D:\dev\VSCodeUserSetup-x64.exe` (250 MB)
-  and the empty `C:\dev` folder.
+  Lesson: after moving a repo, re-run the editable install.
 - Next: continue Phase 1 with the queued items above.
+
+### 2026-11-06 — queued fixes done, 100-candidate dry run
+
+Written on 2026-12-28 from the four commits of that evening (`git show
+--stat`) and the local dry-run stats file. Nothing here is from memory.
+
+- **Queued items 1 to 3 from 2026-10-23 are done**, in four commits:
+  - `f0eee54` "pipeline runs end to end" (`ragft/filters.py`,
+    `ragft/teacher.py`, `scripts/build_dataset.py`, both test files; 560
+    lines added). Repairs in `filters.py`: `resolve_document_name`,
+    `repair_quote`, `repair_example`, with a fuzzy alignment of a quote to
+    its source span. Two-gold prompt in `teacher.py` rewritten to ask for one
+    question with two factual parts, one per passage, because the first dry
+    run's "how does X relate to Y" questions made the teacher abstain. Thread
+    pool in `build_dataset.py` (`--workers`, default 5) with a lock around
+    the teacher cache, plus `--dry-run`.
+  - `b8f03ea`: document-name matching ignores case and punctuation and
+    tolerates one wrong digit; a quote split by an ellipsis keeps the segment
+    that best matches the gold span and the answer text.
+  - `d906fbd`: a quote that starts in the gold chunk and runs into the
+    overlapping neighbor counts as citing the gold (shared run of 40
+    characters or more); all quotation marks map to one symbol in the loose
+    match; each ellipsis segment gets the fuzzy alignment (PDF hyphenation);
+    a verbatim quote over 200 characters is shortened to the whole-word
+    window that keeps the most answer words. The commit message records 25
+    filter tests and a kept rate of 70% to 78% on a cached 23-candidate run.
+  - `a57e279`: the fuzzy alignment must start and end on the quote's first
+    and last words, so it cannot slide onto a page marker or a chunk edge; an
+    indented citation line is dedented.
+- **Dry run with about 100 candidates** (teacher gpt-4o-mini, seed 20261023,
+  5 workers, contract `00e407e9…`, stats written 18:53). Planned mix 60
+  single, 10 two-gold, 18 negative, 5 partial, 7 multi-turn; 101 candidates
+  were produced. **90 of 101 kept (89.1%)**, up from 9 of 30 on 2026-10-23.
+  - Rejected: `no_citation` 3, `gold_not_cited` 3, `quote_not_verbatim` 3,
+    `near_duplicate_question` 2.
+  - Repairs: 73 examples had at least one repair and 69 of them were kept.
+    By kind: `quote_unwrapped` 57, `document_name_partial` 13,
+    `quote_trimmed` 12, `quote_normalized` 7, `quote_segment` 7,
+    `quote_fuzzy` 5, `citation_dedented` 2, `quote_shortened` 1,
+    `document_name_fuzzy` 1.
+  - Kept by type: single 55, negative 19, two-gold 8, partial 3, multi-turn
+    5 (3 answerable, 1 uncovered, 1 empty-sources). Name styles among the
+    kept: 54 filename, 36 title. Short contexts: 5.
+  - Side rejections before the filter chain: `negative_still_answerable` 17,
+    `two_gold_span_not_in_passage` 5, `question_span_not_in_passage` 5.
+  - The run was almost entirely a cache replay (237 hits, 7 misses), so it
+    measures the repairs and filters on answers the teacher had already
+    given, not a fresh sample.
+- Caveats:
+  - The stats file is local and untracked, and it was written three minutes
+    before the last commit. Whether it includes that commit's change is not
+    recorded.
+  - The suite was left red: the test added in `a57e279` failed at HEAD
+    (1 failed, 44 passed). Fixed on 2026-12-28, see below.
+  - Both near-duplicate drops were multi-turn follow-ups that repeated a
+    single-turn question on the same or an overlapping chunk (found in the
+    2026-12-28 audit). Multi-turn has no top-up loop, so its share undershot.
+  - Whether the review file of this dry run was read by hand is not
+    recorded. It stays on the list.
+- Next: hand read of the dry run, then the `--target 3000` build.
+
+### 2026-12-28 — clean sweep before continuing: audit fixes, dependencies, docs, CI
+
+No dataset work this session. The repository was audited end to end and
+cleaned up before Phase 1 continues. No paid API call was made.
+
+- **App dependencies updated** (commit `0ec0620`): Next 16.5.3, React 19.3.1,
+  AI SDK 7.1.21, Prisma 7.10.1 (CLI, client and adapter aligned), Clerk
+  7.15.3, Vitest 5.1.2, openai 7.82.1; `engines` set to Node 22.12 or newer.
+  `npm audit` went from 24 advisories to 4. The remaining 4 are in the
+  Prisma CLI's own tooling (`effect`, `mysql2`) and have no fix in Prisma 7.
+  The contract hash did not move.
+- **App fixes from the audit.** The largest: the chat panel never sent
+  `conversationId`, so `/api/chat` answered 400 to every message from the
+  browser. It now goes through a transport factory with its own unit test.
+  This is verified by unit test, typecheck and build; one message through
+  the browser is still to be sent. App suite: 155 tests in 16 files (was 95
+  in 10).
+- **rag-finetune fixes from the audit:**
+  - The red test is fixed: `_mid_word` requires a letter or digit on both
+    sides, and the fuzzy span may extend over one sentence-ending mark. The
+    effect on the 89.1% kept rate was not re-measured.
+  - Examples dropped as near-duplicates are now marked
+    `near_duplicate_question` in the candidates file and counted per type.
+  - Example ids use the full document name. The 24-character prefix collided
+    461 times over the corpus; full names collide 0 times.
+  - The teacher no longer caches an empty reply or one cut off by the
+    endpoint (`finish_reason` of `length` or `content_filter`); a production
+    answer in that state is rejected as `empty_target`.
+  - The build warns when the gold-chunk pool is smaller than the plan needs
+    and records `gold_pool` and `golds_exhausted` in the stats.
+  - `scripts/install-deps.sh` installs from `requirements.lock.txt` by
+    default and re-resolves only with `--refresh`. The lock lost its
+    machine-specific editable line and the unused `rank-bm25` (BM25 here is
+    standard-library code in `ragft/retrieval_sim.py`).
+  - `serve.sh` and `serve-bg.sh` agree on `VLLM_PORT`; `smoke_serve.py`
+    loads `.env`; `check-env.sh` runs the whole test folder.
+  - Manifest corrections: two OSHA entries whose id and title did not match
+    their file, one Django id, two library descriptions.
+  - Tests: 74 pytest tests (45 at the 2026-11-06 HEAD), now covering the
+    multi-turn types, the remaining rejection branches, `write_splits`, the
+    `Teacher` and `ChatClient` classes with stub clients, and helper
+    functions in `scripts/`.
+- **Repository:** a CI workflow (`.github/workflows/ci.yml`) runs lint,
+  typecheck and unit tests for the app and pytest for this folder. It has
+  not run on GitHub yet. The pre-commit hook prints only `file:line` for a
+  hit, never the matching text, and recognises two more key shapes.
+- **Docs:** `PLAN.md` has a dated status block and its 2026-09-16 scan
+  sections are marked as such; this log has the 2026-11-06 entry above;
+  `README.md` is new. Personal machine details were removed from older
+  entries here, and the database project reference is masked.
+- **Checks at the end of the session:** `python -m pytest -q` in the Ubuntu
+  venv: `74 passed`. In `rag-knowledge-base`: `npm test` 155 passed in 16
+  files, `npx eslint` clean, `npx tsc --noEmit` clean.
+- **Not verified:**
+  - The new lock-install path of `install-deps.sh` and the edited serve and
+    setup scripts were syntax-checked only. Confirm them on the next real
+    install and the next serve.
+  - The id change and the two corrected OSHA titles make a few cached
+    teacher calls miss once on the next run.
+- **Open decisions** are listed in the `PLAN.md` status block. The one with a
+  deadline: OpenAI retires gpt-4o-mini, the teacher, the baseline and the
+  app's default answer model, on 2027-01-14. Nothing was switched.
+- Next: decide the teacher question, fix the chunker and PDF extraction as
+  one re-chunk event, repeat the dry run and read it by hand, then the full
+  build.

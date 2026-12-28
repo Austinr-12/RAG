@@ -3,31 +3,38 @@
 //
 // Usage:
 //   npx tsx --env-file=.env scripts/debug-retrieve.ts "What is AuroraCare+"
+//
+// Searches the only user in the DB (same fallback as the eval scripts — see
+// scripts/lib/resolveUser.ts); refuses to guess when there are several.
 
 import { prisma } from "@/lib/prisma";
 import { retrieve } from "@/lib/rag/retrieve";
 import { hybridRetrieve } from "@/lib/rag/hybrid";
+import { RETRIEVE_DEFAULT_K } from "@/lib/rag/retrievalConfig";
+import { resolveUserId } from "./lib/resolveUser";
 
 async function main() {
   const query = process.argv.slice(2).join(" ");
   if (!query) {
     console.error("Usage: tsx scripts/debug-retrieve.ts <question>");
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
-  const users = await prisma.user.findMany({ select: { id: true, email: true } });
-  if (users.length !== 1) {
+  // resolveUserId prints which user it picked, or why it could not pick one.
+  const userId = await resolveUserId({});
+  if (!userId) {
     console.error("Expected exactly one user in DB for this debug script");
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
-  const userId = users[0].id;
 
-  console.log(`Query: "${query}"`);
-  console.log(`User: ${users[0].email}\n`);
+  console.log(`Query: "${query}"\n`);
 
+  const k = RETRIEVE_DEFAULT_K;
   const [dense, hybrid] = await Promise.all([
-    retrieve(userId, query, { k: 5 }),
-    hybridRetrieve(userId, query, { k: 5 }),
+    retrieve(userId, query, { k }),
+    hybridRetrieve(userId, query, { k }),
   ]);
 
   for (const [name, results] of [
@@ -45,7 +52,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  // Why: the pg pool keeps the event loop alive; release it so the script
+  // exits as soon as the work is done.
+  .finally(() => prisma.$disconnect());

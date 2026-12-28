@@ -20,7 +20,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
-from .corpus import Chunk, Corpus, Document
+from .corpus import Chunk, Corpus
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 _STOP = frozenset(
@@ -135,8 +135,3 @@ def choose_k(rng: random.Random, top_k: int, short_share: float = 0.1) -> int:
     if rng.random() < short_share:
         return rng.randint(1, max(1, top_k - 1))
     return top_k
-
-
-def document_text(doc: Document) -> str:
-    """Whole-document normalized text, for checks that a quote exists anywhere in it."""
-    return " ".join(c.normalized for c in doc.chunks)

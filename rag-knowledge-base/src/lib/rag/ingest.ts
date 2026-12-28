@@ -103,6 +103,8 @@ async function insertChunks(
       `($${base + 1}, $${base + 2}, $${base + 3}::vector, $${base + 4}, $${base + 5})`,
     );
     params.push(
+      // Why: ids are generated here because this raw INSERT bypasses Prisma's
+      // client-side @default(cuid()) — see the note on Chunk.id in the schema.
       randomUUID(),
       contents[i],
       JSON.stringify(embeddings[i]),

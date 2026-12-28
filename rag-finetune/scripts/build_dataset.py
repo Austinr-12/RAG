@@ -16,7 +16,10 @@ data/generated/.
 
 Mix (PLAN.md Phase 1): single 60%, two_gold 10%, negative 18%, partial 5%,
 multi-turn 7%. Candidates are oversampled (--oversample, default 1.5) so the
-kept set lands near --target after filtering.
+kept set lands near --target after filtering. When the gold-chunk pool
+(MAX_PER_DOCUMENT per document) is smaller than the plan needs, the build
+warns and records gold_pool / golds_exhausted in the stats instead of stopping
+silently.
 
 Concurrency: candidates are built by a thread pool (--workers, default 5).
 Each job derives its own random generator from the run seed and its gold
@@ -43,9 +46,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dotenv import load_dotenv  # noqa: E402
 
 from ragft.client import ChatClient, Endpoint  # noqa: E402
-from ragft.contract import load_contract  # noqa: E402
+from ragft.contract import flatten, load_contract  # noqa: E402
 from ragft.corpus import Chunk, Corpus  # noqa: E402
-from ragft.filters import FilterStats, check_example, dedupe, repair_example  # noqa: E402
+from ragft.filters import FilterStats, check_example, drop_duplicates, repair_example  # noqa: E402
 from ragft.retrieval_sim import (  # noqa: E402
     LibraryIndex,
     answerable_context,
@@ -75,10 +78,6 @@ def gold_worthy(c: Chunk) -> bool:
         return False
     alpha = sum(ch.isalpha() for ch in t) / len(t)
     return alpha >= MIN_ALPHA_RATIO
-
-
-def _flatten(s: str) -> str:
-    return " ".join(s.split())
 
 
 def sample_gold_chunks(corpus: Corpus, n: int, rng: random.Random) -> list[Chunk]:
@@ -134,7 +133,10 @@ class Builder:
 
     @staticmethod
     def _id(kind: str, c: Chunk, seq: int) -> str:
-        return f"{kind}-{c.library}-{c.document[:24]}-{c.index}-{seq}"
+        # Why the full name: a 24-character prefix is shared by different
+        # documents (split parts, numbered circulars), and two examples then
+        # got the same id.
+        return f"{kind}-{c.library}-{c.document}-{c.index}-{seq}"
 
     def _new(self, kind: str, c: Chunk, seq: int, question: str, sources, gold, reference, history=()) -> Example:
         return Example(
@@ -146,7 +148,7 @@ class Builder:
     def _questions_for(self, c: Chunk, n: int = 2) -> list[dict]:
         qs = []
         for q in self.teacher.questions(c.normalized, n=n):
-            if _flatten(q["answer_span"]) in c.normalized and len(_flatten(q["answer_span"])) <= self.contract.max_quote_chars:
+            if flatten(q["answer_span"]) in c.normalized and len(flatten(q["answer_span"])) <= self.contract.max_quote_chars:
                 qs.append(q)
             else:
                 self._reject("question_span_not_in_passage")
@@ -176,7 +178,7 @@ class Builder:
         b = rng.choice(others)
         out = []
         for i, q in enumerate(self.teacher.two_passage_questions(c.normalized, b.normalized, n=1)):
-            if _flatten(q["answer_span_a"]) not in c.normalized or _flatten(q["answer_span_b"]) not in b.normalized:
+            if flatten(q["answer_span_a"]) not in c.normalized or flatten(q["answer_span_b"]) not in b.normalized:
                 self._reject("two_gold_span_not_in_passage")
                 continue
             style = choose_name_style(rng)
@@ -329,12 +331,19 @@ def main() -> int:
     quota = {t: max(1, round(n_cand * MIX[t])) for t in types}
     print(f"corpus: {corpus.summary()['documents']} docs, {corpus.summary()['chunks']} chunks | candidates planned: {quota} | workers: {workers}")
 
-    golds = sample_gold_chunks(corpus, sum(quota.values()) + 50, rng)
+    golds_wanted = sum(quota.values()) + 50
+    golds = sample_gold_chunks(corpus, golds_wanted, rng)
+    if len(golds) < golds_wanted:
+        print(f"warning: gold pool has {len(golds)} chunks, the plan asked for {golds_wanted} "
+              f"(MAX_PER_DOCUMENT={MAX_PER_DOCUMENT}); the types built last may fall short", file=sys.stderr, flush=True)
     stats = FilterStats()
     kept: list[Example] = []
     candidates: list[Example] = []
     started = time.perf_counter()
     gi = 0
+    # Types whose loop ended because the gold pool ran out, with candidates
+    # made / planned. Empty when every type reached its quota.
+    starved: dict[str, dict[str, int]] = {}
 
     def run(exs: list[Example]) -> None:
         for ex in exs:
@@ -383,6 +392,10 @@ def main() -> int:
                     run(exs)
                     made += len(exs)
                 progress(t, made, quota[t])
+            if made < quota[t]:
+                starved[t] = {"made": made, "planned": quota[t]}
+                print(f"warning: gold pool exhausted ({len(golds)} chunks) with {t} at {made}/{quota[t]} candidates",
+                      file=sys.stderr, flush=True)
         if "multiturn" in quota:
             singles = [ex for ex in kept if ex.type == "single"]
             rng.shuffle(singles)
@@ -404,9 +417,9 @@ def main() -> int:
                 made += len(exs)
             progress("multiturn", made, quota["multiturn"])
 
-    kept, dup_dropped = dedupe(kept)
-    stats.rejected["near_duplicate_question"] = dup_dropped
-    stats.kept -= dup_dropped
+    # Dropped examples stay in ``candidates`` with their own verdict, so the
+    # candidates file, the stats and the dataset agree on what was kept.
+    kept = drop_duplicates(kept, stats)
     splits = split_by_library(kept)
 
     summary = {
@@ -416,6 +429,9 @@ def main() -> int:
         "seed": args.seed,
         "workers": workers,
         "candidates_planned": quota,
+        "gold_pool": len(golds),
+        "golds_exhausted": bool(starved),
+        "golds_short_types": starved,
         "filters": stats.to_dict(),
         "side_rejections": dict(builder.side_rejects),
         "kept_by_type": dict(Counter(ex.type for ex in kept).most_common()),

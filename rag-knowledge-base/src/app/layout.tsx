@@ -90,6 +90,7 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
 
 // Small monogram — two overlapping squares hinting at layered chunks/retrieval.
 // Kept as inline SVG so no asset request and it inherits currentColor.
+// src/app/icon.svg (the browser-tab icon) draws the same mark — keep in sync.
 function BrandMark() {
   return (
     <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 text-white dark:bg-white dark:text-zinc-900">

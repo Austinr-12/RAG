@@ -3,7 +3,7 @@
 #
 #   bash scripts/check-env.sh
 #
-# Prints the contract test result, compiles every Python file, and reports the
+# Runs the whole tests folder (no network), compiles every Python file, and reports the
 # installed training/serving stack and GPU. Safe to run at the start of any
 # session to see what state the machine is in.
 set -uo pipefail
@@ -14,8 +14,8 @@ cd "$CODE"
 PY="$VENV/bin/python"
 
 echo "== python: $($PY --version 2>&1) at $PY"
-echo "== contract test"
-"$PY" tests/test_contract.py && echo "contract test: OK" || echo "contract test: FAILED"
+echo "== tests"
+"$PY" -m pytest -q tests && echo "tests: OK" || echo "tests: FAILED"
 
 echo "== compile"
 "$PY" -m py_compile ragft/*.py scripts/*.py && echo "compile: OK" || echo "compile: FAILED"

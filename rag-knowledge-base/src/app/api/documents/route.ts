@@ -50,6 +50,8 @@ export async function DELETE(request: Request) {
   try {
     const user = await requireUser();
     if (!user) return unauthenticated();
+    // Why: deletes deliberately share the general 60/min per-user budget with
+    // reads — they are cheap and scoped to the caller's own rows.
     const gate = await checkRateLimit(
       BUCKETS.readMinute,
       user.id,

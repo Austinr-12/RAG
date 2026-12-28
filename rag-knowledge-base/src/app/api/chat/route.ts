@@ -29,7 +29,7 @@ import {
   resolveChatModelConfig,
   type ChatModelConfig,
 } from "@/lib/rag/model";
-import { appendMessage } from "@/lib/chat/persistence";
+import { appendMessage, conversationExists } from "@/lib/chat/persistence";
 import { sanitizeChatMessages } from "@/lib/chat/sanitize";
 import { uiMessageText } from "@/lib/chat/messageText";
 
@@ -120,6 +120,15 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Why: an unknown or foreign conversationId used to surface as a 500 from
+    // appendMessage, and only AFTER the paid embedding call and the retrieval
+    // queries. Check ownership first and answer 404 (same body for "missing"
+    // and "not yours" so ids can't be probed). appendMessage keeps its own
+    // check — that one is the defence for the write itself.
+    if (!(await conversationExists(conversationId, user.id))) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+
     const chunks = await retrieve(user.id, question);
 
     // Why: a brand-new conversation with nothing retrievable (typically a user
@@ -203,6 +212,14 @@ export async function POST(request: Request) {
         }
       },
     });
+
+    // Why: streamText applies backpressure, so when the client disconnects
+    // mid-stream (closed tab, network drop, the UI's Stop button) the model
+    // stream is abandoned and onFinish never fires — the conversation would
+    // reload as a question with no answer. Consuming the stream server-side
+    // (deliberately not awaited) lets it run to completion regardless.
+    // Trade-off: after Stop the full answer is still generated and saved.
+    void result.consumeStream();
 
     return result.toUIMessageStreamResponse();
   } catch (err) {

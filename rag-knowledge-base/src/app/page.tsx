@@ -55,7 +55,7 @@ export default function Home() {
           />
           <Feature
             title="Retrieve"
-            body="Vector search across your embeddings finds the passages most relevant to your question."
+            body="Hybrid search fuses vector similarity with keyword matching to find the passages most relevant to your question."
             icon={
               <>
                 <circle cx="11" cy="11" r="7" />

@@ -3,7 +3,11 @@
 #
 #   bash scripts/serve.sh                                  # base model
 #   bash scripts/serve.sh outputs/merged/rag-grounded-v1   # a merged fine-tune
-#   VLLM_API_KEY=secret bash scripts/serve.sh Qwen/Qwen3-4B-Instruct-2507 --port 8001
+#   VLLM_API_KEY=secret VLLM_PORT=8001 bash scripts/serve.sh Qwen/Qwen3-4B-Instruct-2507
+#
+# The port comes from VLLM_PORT (default 8000), the same variable serve-bg.sh
+# probes. A --port flag after the model still wins inside vLLM, but
+# serve-bg.sh cannot see it; set VLLM_PORT instead.
 #
 # Flags: 8k context keeps the KV cache inside 12 GB next to 8 GB of bf16
 # weights; 4 concurrent sequences is plenty for one app and the eval scripts.
@@ -30,5 +34,5 @@ exec "$VENV/bin/vllm" serve "$MODEL" \
   --gpu-memory-utilization 0.90 \
   --max-num-seqs 4 \
   --api-key "${VLLM_API_KEY:-dev}" \
-  --port 8000 \
+  --port "${VLLM_PORT:-8000}" \
   "$@"

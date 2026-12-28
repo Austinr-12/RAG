@@ -14,6 +14,10 @@ Every call is cached on disk by a hash of its request, so re-running the
 builder after a crash, a filter change or a bug costs nothing. The cache file
 is ``data/generated/teacher-cache.jsonl`` (gitignored). The cache is shared by
 the builder's worker threads, so its reads, writes and counters take a lock.
+
+An empty reply, or one the endpoint cut off (``finish_reason`` of ``length``
+or ``content_filter``), is never cached: it would replay on every re-run. Such
+a call is simply made again next time.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ if TYPE_CHECKING:  # the OpenAI SDK is only needed when a Teacher is actually bu
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CACHE = ROOT / "data" / "generated" / "teacher-cache.jsonl"
+# Finish reasons that mean the reply is not the model's complete answer.
+INCOMPLETE_FINISH_REASONS = frozenset({"length", "content_filter"})
 
 
 def canonical_abstention(contract: Contract) -> str:
@@ -154,14 +160,26 @@ class Teacher:
         self.model = client.endpoint.model
 
     # -- plumbing -----------------------------------------------------------
-    def _call(self, messages: list[dict[str, str]], **opts: Any) -> str:
+    def _call(self, messages: list[dict[str, str]], *, production: bool = False, **opts: Any) -> str:
+        """One cached completion. ``production`` marks a call whose reply can
+        become a training target; it is not part of the cache key."""
         key = ResponseCache.key(self.model, messages, **opts)
         cached = self.cache.get(key)
         if cached is not None:
             return cached
         result = self.client.complete(messages, **opts)
-        self.cache.put(key, result.text)
-        return result.text
+        text = result.text or ""
+        # Why getattr: test stubs return an object with only ``text``.
+        finish = getattr(result, "finish_reason", None)
+        if not text.strip() or finish in INCOMPLETE_FINISH_REASONS:
+            # Why not cached: an empty or cut-off reply stored here would
+            # replay forever. A cut-off production answer must not become a
+            # target even when its citations happen to verify, so it comes
+            # back empty and the filter rejects it as empty_target. Side calls
+            # keep their text: the JSON parse already falls back to {}.
+            return "" if production else text
+        self.cache.put(key, text)
+        return text
 
     def _json(self, system: str, user: str, *, temperature: float, max_tokens: int = 700) -> dict[str, Any]:
         text = self._call(
@@ -179,7 +197,7 @@ class Teacher:
     # -- production answer ----------------------------------------------------
     def answer(self, question: str, sources: Sequence[Mapping[str, str]], history: Sequence[Mapping[str, str]] = ()) -> str:
         """The teacher's reply to the exact production prompt, contract sampling."""
-        return self._call(build_messages(self.contract, question, sources, history), seed=0)
+        return self._call(build_messages(self.contract, question, sources, history), production=True, seed=0)
 
     # -- side calls -----------------------------------------------------------
     def questions(self, passage: str, n: int = 3) -> list[dict[str, str]]:

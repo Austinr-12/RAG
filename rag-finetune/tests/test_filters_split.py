@@ -5,14 +5,27 @@
 
 from __future__ import annotations
 
+import inspect
+import json
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ragft.contract import load_contract  # noqa: E402
-from ragft.filters import FilterStats, check_example, dedupe, repair_example, repair_quote, resolve_document_name, shorten_quote  # noqa: E402
-from ragft.split import split_by_library  # noqa: E402
+from ragft.filters import (  # noqa: E402
+    DUPLICATE_REASON,
+    FilterStats,
+    check_example,
+    dedupe,
+    drop_duplicates,
+    repair_example,
+    repair_quote,
+    resolve_document_name,
+    shorten_quote,
+)
+from ragft.split import split_by_library, write_splits  # noqa: E402
 from ragft.teacher import Example, canonical_abstention  # noqa: E402
 
 CONTRACT = load_contract()
@@ -293,9 +306,136 @@ def test_indented_citation_line_is_dedented():
     assert check_example(CONTRACT, e) is None
 
 
+# -- branches of check_example that decide what enters the training set ---------
+
+VALID = f"The warranty lasts one year.\n> **{DOC}** — covered by a one-year limited warranty"
+HISTORY = [{"role": "user", "content": "What number do I call?"}, {"role": "assistant", "content": "1-800-287-6721."}]
+
+
+def test_empty_target_rejected_before_anything_else():
+    assert check_example(CONTRACT, ex("single", "")) == "empty_target"
+    assert check_example(CONTRACT, ex("single", "  \n ")) == "empty_target"
+    e = ex("negative", "x")
+    e.target = None
+    assert check_example(CONTRACT, e) == "empty_target"
+
+
+def test_quote_over_the_length_limit_rejected_when_not_repaired():
+    doc = "long-doc.txt"
+    long_text = " ".join(f"word{i:02d}" for i in range(1, 61))  # 419 chars
+    quote = " ".join(f"word{i:02d}" for i in range(1, 36))  # verbatim, 244 chars
+    assert len(quote) > CONTRACT.max_quote_chars and quote in long_text
+    srcs = [{"documentName": doc, "content": long_text, "normalized": long_text}]
+    e = ex("single", f"Many words.\n> **{doc}** — {quote}", sources=srcs, gold=[{"document": doc, "index": 0, "normalized": long_text}])
+    assert check_example(CONTRACT, e) == "quote_too_long"
+
+
+def test_partial_requires_the_covered_part_to_be_answered():
+    t = f"{VALID}\nThe documents do not mention the battery."
+    ref = {"answers_covered_part": False, "acknowledges_uncovered_part": True}
+    assert check_example(CONTRACT, ex("partial", t, reference=ref)) == "partial_covered_part_missing"
+
+
+def test_multiturn_answerable_is_checked_like_an_answerable_example():
+    good = ex("multiturn_answerable", VALID)
+    good.history = list(HISTORY)
+    assert good.answerable and check_example(CONTRACT, good) is None
+    assert [m["role"] for m in good.messages(CONTRACT)] == ["system", "user", "assistant", "user"]
+    bare = ex("multiturn_answerable", "The warranty lasts one year.")
+    bare.history = list(HISTORY)
+    assert check_example(CONTRACT, bare) == "no_citation"
+    other = ex("multiturn_answerable", "Call support.\n> **faq.txt** — Phone support: 1-800-287-6721.")
+    assert check_example(CONTRACT, other) == "gold_not_cited"
+
+
+def test_multiturn_uncovered_must_be_the_canonical_abstention():
+    good = ex("multiturn_uncovered", canonical_abstention(CONTRACT))
+    good.history = list(HISTORY)
+    assert not good.answerable and check_example(CONTRACT, good) is None
+    assert check_example(CONTRACT, ex("multiturn_uncovered", "The documents don't say.")) == "abstention_not_canonical"
+    cited = canonical_abstention(CONTRACT) + f"\n> **{DOC}** — covered by a one-year limited warranty"
+    assert check_example(CONTRACT, ex("multiturn_uncovered", cited)) == "abstention_has_citation"
+
+
+def test_multiturn_empty_must_start_like_the_no_sources_reply():
+    reply = CONTRACT.no_sources_reply
+    good = ex("multiturn_empty", reply, sources=[])
+    good.history = list(HISTORY)
+    assert not good.answerable and check_example(CONTRACT, good) is None
+    # its own rule: the first 40 characters of the app's reply, not the whole text
+    assert check_example(CONTRACT, ex("multiturn_empty", reply.strip()[:40] + " and nothing else.", sources=[])) is None
+    assert check_example(CONTRACT, ex("multiturn_empty", "Nothing matched your question.", sources=[])) == "abstention_not_canonical"
+    cited = reply + f"\n> **{DOC}** — covered by a one-year limited warranty"
+    assert check_example(CONTRACT, ex("multiturn_empty", cited, sources=[])) == "abstention_has_citation"
+
+
+def test_example_json_round_trip():
+    e = ex("multiturn_answerable", VALID, reference={"answer_span": "one-year", "repairs": [{"kind": "quote_trimmed", "from": "a", "to": "b"}]})
+    e.history = list(HISTORY)
+    e.filter = "ok"
+    back = Example.from_json(json.loads(json.dumps(e.to_json(), ensure_ascii=False)))
+    assert back == e and back.answerable
+
+
+def test_dropped_duplicates_get_their_own_verdict_and_leave_the_kept_counts():
+    # all three share the id "x": survivors are told apart by identity
+    first = ex("single", VALID); first.question = "How long is the warranty period?"
+    twin = ex("multiturn_answerable", VALID, reference={"repairs": [{"kind": "quote_trimmed", "from": "a", "to": "b"}]})
+    twin.question = "How long is the warranty period"
+    other = ex("single", VALID); other.question = "What phone number do I call for support?"
+    stats = FilterStats()
+    for e in (first, twin, other):
+        e.filter = "ok"
+        stats.record(e, None, e.reference.get("repairs", ()))
+    stats.record(ex("single", "no citation here"), "no_citation")
+    assert stats.kept == 3 and stats.repaired_kept == 1
+
+    kept = drop_duplicates([first, twin, other], stats)
+    assert [id(e) for e in kept] == [id(first), id(other)]
+    assert (first.filter, twin.filter, other.filter) == ("ok", DUPLICATE_REASON, "ok")
+    d = stats.to_dict()
+    assert d["candidates"] == 4 and d["kept"] == 2 == len(kept) and d["kept_rate"] == 0.5
+    assert d["rejected"][DUPLICATE_REASON] == {"count": 1, "rate": 0.25}
+    assert d["rejected_by_type"] == {"multiturn_answerable": {DUPLICATE_REASON: 1}, "single": {"no_citation": 1}}
+    assert d["repairs"]["examples"] == 1 and d["repairs"]["examples_kept"] == 0
+    assert d["kept"] + sum(r["count"] for r in d["rejected"].values()) == d["candidates"]
+
+
+def test_drop_duplicates_reports_zero_when_nothing_is_dropped():
+    a = ex("single", VALID)
+    stats = FilterStats()
+    stats.record(a, None)
+    assert drop_duplicates([a], stats) == [a] and a.filter is None
+    assert stats.to_dict()["rejected"] == {DUPLICATE_REASON: {"count": 0, "rate": 0.0}}
+    assert FilterStats().to_dict()["kept_rate"] is None
+    assert drop_duplicates([], FilterStats()) == []
+
+
+def test_write_splits_writes_one_file_per_split_and_reports_it(tmp_path):
+    exs = [ex("single", VALID, library="health-guides"), ex("negative", "t", library="rust-book"),
+           ex("single", VALID, library="tax-help"), ex("partial", VALID, library="tax-help")]
+    for e, doc in zip(exs, ("h.pdf", "r.md", "t.pdf", "t.pdf")):
+        e.gold = [{"document": doc, "index": 0, "normalized": ""}]
+    out = tmp_path / "nested" / "generated"  # created on demand
+    report = write_splits(split_by_library(exs), out)
+    assert {k: v["examples"] for k, v in report.items()} == {"train": 2, "validation": 1, "test": 1}
+    assert report["train"]["by_type"] == {"single": 1, "partial": 1}
+    assert report["train"]["libraries"] == ["tax-help"] and report["test"]["libraries"] == ["health-guides"]
+    for name, info in report.items():
+        path = out / f"{name}.jsonl"
+        assert info["file"] == str(path)
+        rows = [Example.from_json(json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines()]
+        assert len(rows) == info["examples"] and all(r.target for r in rows)
+    assert Example.from_json(json.loads((out / "validation.jsonl").read_text(encoding="utf-8"))) == exs[1]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for test in tests:
-        test()
+        if "tmp_path" in inspect.signature(test).parameters:  # pytest's fixture, by hand
+            with tempfile.TemporaryDirectory() as d:
+                test(Path(d))
+        else:
+            test()
         print(f"ok  {test.__name__}")
     print(f"{len(tests)} passed")

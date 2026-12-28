@@ -14,9 +14,9 @@
     "security-standards": "NIST guidance a security team would store",
     "copyright-office": "US Copyright Office circulars",
     "workplace-safety": "OSHA guides for a safety manager",
-    "money-and-home": "Consumer finance guides from CFPB and partners",
+    "money-and-home": "Home-loan and central-bank guides (CFPB, Federal Reserve)",
     "health-guides": "Federal nutrition, activity and heart-health guides",
-    "home-hazards": "EPA and FEMA household safety guides",
+    "home-hazards": "EPA household safety guides",
     "python-tutorial": "CPython official tutorial chapters (reStructuredText)",
     "rust-book": "The Rust Programming Language, selected chapters (markdown)",
     "django-docs": "Django documentation, tutorial and topic guides (reStructuredText as text)",
@@ -254,9 +254,9 @@
       "license": "Public domain (US government work)"
     },
     {
-      "id": "osha-3084",
+      "id": "osha-3122",
       "library": "workplace-safety",
-      "title": "OSHA 3084: Principal Emergency Response and Preparedness Requirements",
+      "title": "OSHA 3122: Principal Emergency Response and Preparedness Requirements",
       "kind": "pdf",
       "url": "https://www.osha.gov/sites/default/files/publications/osha3122.pdf",
       "filename": "osha-3122-principal-emergency-response.pdf",
@@ -272,9 +272,9 @@
       "license": "Public domain (US government work)"
     },
     {
-      "id": "osha-3990",
+      "id": "osha-small-business-handbook",
       "library": "workplace-safety",
-      "title": "OSHA 3302: Small Business Safety and Health Handbook",
+      "title": "Small Business Safety and Health Handbook",
       "kind": "pdf",
       "url": "https://www.osha.gov/sites/default/files/publications/small-business.pdf",
       "filename": "osha-small-business-safety-handbook.pdf",
@@ -542,7 +542,7 @@
       "license": "BSD-3-Clause"
     },
     {
-      "id": "django-settings-howto",
+      "id": "django-deployment-checklist",
       "library": "django-docs",
       "title": "Django: Deployment checklist",
       "kind": "txt",

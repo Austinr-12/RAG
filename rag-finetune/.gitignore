@@ -19,12 +19,13 @@ checkpoints/
 *.gguf
 *.pt
 
-# Data: raw sources and generated sets live on the HF Hub, not in git.
+# Data: raw sources and generated sets are local only for now (data/raw is
+# rebuilt by scripts/fetch_corpus.py from the tracked manifest; the dataset
+# goes to the HF Hub at the end of Phase 1), not in git.
 # The manifest (data/corpus-manifest.json) IS tracked: it is the recipe.
 data/raw/
 data/generated/
 *.jsonl
-!tests/fixtures/*.jsonl
 # Evaluation results are tracked on purpose: they are the project's record.
 !results/**/*.jsonl
 

@@ -2,7 +2,7 @@
 // Smoke test for src/lib/rag/extract.ts — validates PDF + .txt text extraction
 // end to end, the same parser ingest.ts uses for uploads.
 //
-// Run with (no install / no network needed):
+// Run with (no network needed; requires npm install for pdf-parse):
 //   node --experimental-strip-types scripts/test-extract.ts
 //
 // Optional — point it at your own files instead of the generated fixtures:

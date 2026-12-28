@@ -6,11 +6,17 @@
 #   bash scripts/serve-bg.sh --stop                # stop the server
 #   bash scripts/serve-bg.sh --status              # is it answering?
 #
+# The port is VLLM_PORT (default 8000) for both serve.sh and the readiness
+# probe here. A port passed as a flag (serve-bg.sh <model> --port 8001) is
+# invisible to the probe, which then waits and reports TIMEOUT while the server
+# is up; set VLLM_PORT instead.
+#
 # The server log is ~/vllm.log. Eval scripts call this first so they never
 # race the model load. Exit codes: 0 ready, 1 failed or timed out.
 set -uo pipefail
 LOG="$HOME/vllm.log"
-PORT="${VLLM_PORT:-8000}"
+export VLLM_PORT="${VLLM_PORT:-8000}"
+PORT="$VLLM_PORT"
 KEY="${VLLM_API_KEY:-dev}"
 URL="http://127.0.0.1:$PORT/v1/models"
 HERE="$(cd "$(dirname "$0")" && pwd)"

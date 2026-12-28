@@ -13,7 +13,9 @@ patterns=(
   'sk-[A-Za-z0-9_-]{20,}'                 # OpenAI keys (sk-, sk-proj-)
   'hf_[A-Za-z0-9]{20,}'                   # Hugging Face tokens
   'AKIA[0-9A-Z]{16}'                      # AWS access keys
-  'ghp_[A-Za-z0-9]{30,}'                  # GitHub personal tokens
+  'ghp_[A-Za-z0-9]{30,}'                  # GitHub personal tokens (classic)
+  'github_pat_[A-Za-z0-9_]{30,}'          # GitHub fine-grained tokens
+  'sk_(test|live)_[A-Za-z0-9]{20,}'       # Clerk secret keys (underscore, so the sk- pattern misses them)
   'postgres(ql)?://[^:/]+:[^@/<\[]{6,}@'  # database URLs with a password; <placeholder> and [placeholder] forms are allowed
   '(WANDB_API_KEY|OPENAI_API_KEY|HF_TOKEN|CLERK_SECRET_KEY)[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9_-]{16,}'
 )
@@ -23,9 +25,16 @@ found=0
 while IFS= read -r file; do
   [[ -z "$file" ]] && continue
   case "$file" in *.env.example|*/.env.example) continue ;; esac
-  if git show ":$file" | grep -nE "$regex" >/dev/null 2>&1; then
+  # Why: only file:line is printed, never the matching text. Echoing a hit,
+  # even masked, puts the secret into the terminal scrollback and into any
+  # agent transcript or CI log that captured this output.
+  # -a so a hit in a binary-looking file still yields line numbers.
+  lines=$(git show ":$file" 2>/dev/null | grep -anE "$regex" | cut -d: -f1)
+  if [[ -n "$lines" ]]; then
     echo "pre-commit: possible credential in staged file: $file" >&2
-    git show ":$file" | grep -nE "$regex" | sed -E 's/(sk-|hf_|AKIA|ghp_)[A-Za-z0-9_-]{4}[A-Za-z0-9_-]*/\1****/g; s/(:[^@\/]{3})[^@\/]*@/\1****@/g' | cut -c1-140 >&2
+    while IFS= read -r n; do
+      echo "  $file:$n" >&2
+    done <<< "$lines"
     found=1
   fi
 done < <(git diff --cached --name-only --diff-filter=ACMR)

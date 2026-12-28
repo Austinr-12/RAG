@@ -8,7 +8,8 @@ given, so any later change to the citation rule can be applied to old runs
 without calling a model again. Prints, per file: format compliance, strict
 and lenient citation precision, replies with at least one valid citation,
 abstentions, and latency medians. This is the Phase 2 metric set in miniature;
-the full version with bootstrap intervals lives in ragft/metrics (Phase 2).
+the full version with bootstrap intervals is planned for Phase 2 (not written
+yet).
 """
 
 from __future__ import annotations

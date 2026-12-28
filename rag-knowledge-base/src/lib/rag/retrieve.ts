@@ -2,10 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { embed } from "@/lib/rag/embeddings";
 import { RETRIEVE_DEFAULT_K } from "@/lib/rag/retrievalConfig";
 
-// Re-exported so existing call sites keep working; the value itself lives in
-// the dependency-free retrievalConfig module. Tuneable via the opts argument.
-export { RETRIEVE_DEFAULT_K };
-
 // Why: OpenAI embeddings are unit-normalized, so cosine distance from pgvector's
 // `<=>` operator lives in [0, 2] and similarity = 1 - distance sits in [-1, 1].
 // Real matches are typically > 0.3; noise floors around 0.1.
@@ -38,22 +34,24 @@ export async function retrieve(
   const k = opts.k ?? RETRIEVE_DEFAULT_K;
   if (k <= 0) return [];
 
-  const queryEmbedding = await embed(trimmed);
+  return denseSearch(userId, await embed(trimmed), k);
+}
 
+/**
+ * The dense (embedding) query, shared by the dense-only baseline above and by
+ * the dense arm of hybridRetrieve — one copy of the SQL, so the two strategies
+ * can't drift. Takes a precomputed embedding so each caller embeds exactly once.
+ */
+export async function denseSearch(
+  userId: string,
+  queryEmbedding: number[],
+  limit: number,
+): Promise<RetrievedChunk[]> {
   // Why: raw SQL because Prisma's typed client can't express Unsupported("vector")
   // operations (see the mirror comment in ingest.ts). Parameterized with $1/$2/$3
   // via $queryRawUnsafe — safe from injection. Similarity = 1 - distance so
   // callers get an intuitive "higher is better" number.
-  const rows = await prisma.$queryRawUnsafe<
-    Array<{
-      chunkId: string;
-      content: string;
-      index: number;
-      documentId: string;
-      documentName: string;
-      similarity: number;
-    }>
-  >(
+  return prisma.$queryRawUnsafe<RetrievedChunk[]>(
     `SELECT
        c.id            AS "chunkId",
        c.content       AS "content",
@@ -68,8 +66,6 @@ export async function retrieve(
      LIMIT $3`,
     userId,
     JSON.stringify(queryEmbedding),
-    k,
+    limit,
   );
-
-  return rows;
 }

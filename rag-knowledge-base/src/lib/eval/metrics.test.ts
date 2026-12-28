@@ -45,7 +45,6 @@ describe("scoreRetrieval", () => {
     const r = scoreRetrieval(q, []);
     expect(r.hit).toBe(false);
     expect(r.topSimilarity).toBeNull();
-    expect(r.topContent).toBe("");
   });
 });
 

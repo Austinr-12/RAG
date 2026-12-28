@@ -44,7 +44,7 @@ describe("prompt contract", () => {
     for (const g of buildContract().goldenPrompts) {
       for (const s of g.sources) {
         expect(g.rendered).toContain(`${s.documentName}\n${s.normalized}`);
-        expect(s.normalized).not.toMatch(/\s{2,}|[\n\t ]/);
+        expect(s.normalized).not.toMatch(/\s{2,}|[\n\t\u00a0]/);
       }
     }
   });
