@@ -8,8 +8,10 @@ into a self-hosted 4B model (Qwen3-4B-Instruct-2507) with QLoRA, on a filtered
 synthetic dataset, so the app can answer from a model served on one 12 GB GPU.
 
 **Status as of 2026-12-28:** Phase 0 (setup and integration seam) is done.
-Phase 1 (dataset) is in progress. No model has been fine-tuned yet, and no
-dataset has been published. Details are in [Status](#status).
+Phase 1 (dataset) is in progress: the corpus was re-chunked with the fixed
+chunker, the teacher is now gpt-6-luna, and a dry run of 113 candidates kept
+102. The full build has not been run. No model has been fine-tuned yet, and
+no dataset has been published. Details are in [Status](#status).
 
 ## How it connects to the app
 
@@ -43,8 +45,8 @@ Each stage maps to a file that exists today.
 | Corpus | [`data/corpus-manifest.json`](./data/corpus-manifest.json), [`scripts/fetch_corpus.py`](./scripts/fetch_corpus.py) | Lists the public source documents with their licenses and downloads them into `data/raw/` (not tracked) |
 | Chunks | [`../rag-knowledge-base/scripts/export-corpus.ts`](../rag-knowledge-base/scripts/export-corpus.ts), [`scripts/corpus_stats.py`](./scripts/corpus_stats.py) | Chunks the corpus with the app's own extraction and chunking code, then writes a quality report |
 | Retrieval simulation | [`ragft/corpus.py`](./ragft/corpus.py), [`ragft/retrieval_sim.py`](./ragft/retrieval_sim.py) | Builds each training context inside one library with a small BM25: the gold chunk plus plausible neighbours, or a hard negative with the gold chunk and its overlapping neighbours removed |
-| Teacher generation | [`ragft/teacher.py`](./ragft/teacher.py), [`ragft/client.py`](./ragft/client.py) | Generates questions, then answers through the production system prompt and sampling settings; every call is cached on disk |
-| Repair and filter | [`ragft/filters.py`](./ragft/filters.py) | Rewrites near-miss citations to the exact document name and source span, then rejects anything that still fails; every repair and rejection is counted |
+| Teacher generation | [`ragft/teacher.py`](./ragft/teacher.py), [`ragft/client.py`](./ragft/client.py) | Generates questions with gpt-6-luna, then answers through the production system prompt and sampling settings; every call is cached on disk under a key that includes the model and the sampling |
+| Repair and filter | [`ragft/filters.py`](./ragft/filters.py) | Rewrites near-miss citations to the exact document name and source span, then rejects anything that still fails, including a fully answerable target that says the sources lack the answer; every repair and rejection is counted |
 | Split | [`ragft/split.py`](./ragft/split.py) | Splits by library so no document appears in more than one of train, validation and test |
 | Build | [`scripts/build_dataset.py`](./scripts/build_dataset.py) | Runs the stages above with a thread pool and writes the candidates, the kept set and the stats |
 | Serving | [`scripts/serve.sh`](./scripts/serve.sh), [`scripts/serve-bg.sh`](./scripts/serve-bg.sh), [`scripts/smoke_serve.py`](./scripts/smoke_serve.py) | Serves a model with vLLM under the fixed name `rag-grounded` and streams the golden prompts through it as a gate |
@@ -54,6 +56,35 @@ Each stage maps to a file that exists today.
 The app reaches a served model through three environment variables
 (`CHAT_BASE_URL`, `CHAT_MODEL_ID`, `CHAT_API_KEY`), with no change to its
 route or UI. Embeddings always stay on OpenAI.
+
+### The teacher: gpt-6-luna with reasoning effort "none"
+
+The teacher was gpt-4o-mini until 2026-12-28. OpenAI shuts that model down on
+2027-01-14 and names gpt-6-luna as the replacement (deprecations page, checked
+2026-12-28). The teacher default (`DEFAULT_OPENAI_MODEL` in
+[`ragft/client.py`](./ragft/client.py), `--teacher` in
+[`scripts/build_dataset.py`](./scripts/build_dataset.py)) and the app's
+default answer model (`CHAT_MODEL` in
+[`prompt.ts`](../rag-knowledge-base/src/lib/rag/prompt.ts)) are both
+gpt-6-luna now. One dataset must not mix teachers, so the switch was made
+before the full build.
+
+gpt-6-luna is a reasoning model and its default effort is medium. Requests to
+it are sent with reasoning effort "none", for two reasons checked against the
+live API on 2026-12-28:
+
+- At any other effort the API rejects a custom temperature with HTTP 400. At
+  "none" the contract's pinned sampling applies (temperature 0.2, 1024 output
+  tokens), the same as for the app and the student.
+- The output cap counts reasoning tokens. At "none" no reasoning tokens are
+  billed and the whole cap is visible answer.
+
+The API also rejects `max_tokens` for this model, so the cap is sent as
+`max_completion_tokens`. Requests to vLLM are unchanged: `temperature` and
+`max_tokens`, and never a reasoning field. The request is shaped per endpoint
+in one function, `ChatClient.request_kwargs`. The contract sha256 did not
+change (`00e407e9…`), because the contract describes the prompt and not the
+model that answers it.
 
 ## Status
 
@@ -67,7 +98,7 @@ route or UI. Embeddings always stay on OpenAI.
 | 5. Serving and integration | Not started |
 | 6. Packaging | Not started |
 
-### Phase 0 baseline
+### Phase 0 baseline (historical, gpt-4o-mini)
 
 The app's production answer path (real hybrid retrieval, real prompt) was run
 on the 12 questions of the Aurora test handbook, once per model, on
@@ -81,6 +112,12 @@ contains its answer, which leaves **n=11**. Scored under contract `00e407e9…`.
 | Replies with at least one valid citation | 45.5% | 27.3% |
 | Format-compliant replies | 100% | 100% |
 | Median time to first token | 773 ms | 347 ms |
+
+The gpt-4o-mini column is a historical reference. That model was the hosted
+default when the table was measured and cannot be measured again after
+2027-01-14. A gpt-6-luna baseline has **not** been measured: the in-app
+generation eval needs the database, and the Supabase project was unreachable
+on 2026-12-28 (the free tier pauses idle projects). It belongs to Phase 2.
 
 The sample is small, so this is a baseline to beat and not a benchmark.
 gpt-4o-mini wraps every quote in quotation marks, which fails the strict rule;
@@ -100,20 +137,81 @@ peak (50-step smoke run).
 
 ### Phase 1 so far
 
-- **Corpus (2026-10-13):** 101 public documents in 16 libraries (104 files,
-  45 of them PDFs), 12,735 chunks. Report:
+- **Corpus:** 101 public documents in 16 libraries, collected 2026-10-13
+  (104 files after splitting over-long texts, 45 of them PDFs). Re-exported
+  on 2026-12-28 with the fixed chunker and PDF extraction: 12,645 chunks, and
+  100 of 104 files pass the quality heuristics. Report:
   [`results/phase1/corpus-report.md`](./results/phase1/corpus-report.md).
-- **Build pipeline:** implemented and unit-tested (74 tests).
-- **Dry runs** with gpt-4o-mini as teacher: 9 of 30 candidates kept on
-  2026-10-23, then 90 of 101 kept (89.1%) on 2026-11-06 after near-miss
-  repair, a reworded two-source question prompt and concurrency were added.
-  The second run mostly replayed cached teacher answers, so it measures the
-  repairs and filters and not a fresh sample. The dry-run files are local and
-  not in the repository.
+- **Build pipeline:** implemented and unit-tested (83 tests).
+
+#### Re-chunk (2026-12-28)
+
+The app's chunker used to drop the separator it split on, and PDF extraction
+left pdf-parse page-marker lines such as `-- 1 of 2 --` in the text. Both are
+fixed in the app. Every chunk is now a verbatim slice of the input, so
+sentence-ending punctuation, newlines and list structure survive. The overlap
+starts on a word boundary and is at most 200 characters, and a chunk is still
+at most 1000 characters. Chunk size and overlap did not change, so the
+contract hash did not either.
+
+| Corpus, 104 files | Before (2026-10-13 export) | After (2026-12-28 export) |
+|---|---|---|
+| Chunks | 12,735 | 12,645 |
+| Chunks containing a page marker | 2,412 | 0 |
+| Chunks starting mid-word | 7,798 | 0 |
+| Files passing the quality heuristics | 101 of 104 | 100 of 104 |
+
+The four flagged files are flagged for a high share of short lines (two PDFs
+and two Wikipedia articles) and are kept.
+
+#### Dry run of 2026-12-28 (gpt-6-luna, new chunks)
+
+Seed 20261023, 5 workers, contract `00e407e9…`, planned mix 60 single, 10
+two-gold, 18 negative, 5 partial, 7 multi-turn.
+
+- **102 of 113 candidates kept (90.3%)**, with all 16 libraries represented
+  among the kept examples (between 2 and 9 each).
+- 192 fresh teacher calls and 43 cache hits, 46 s. The hits are gpt-6-luna
+  answers from a run minutes earlier. None is a gpt-4o-mini answer: the
+  cache key includes the model and the sampling.
+- Rejected (11 of 113): `gold_not_cited` 6, and one each of
+  `answerable_abstained`, `quote_not_verbatim`,
+  `partial_uncovered_not_acknowledged`, `partial_covered_part_missing` and
+  `near_duplicate_question`.
+- Kept by type (n=102): single 65, negative 18, two-gold 10, partial 3,
+  multi-turn 6.
+
+Two pipeline changes went in before this run. The gold-chunk pool is now
+shuffled, because a first run the same day (95 of 101 kept) drew its
+candidates library by library and kept nothing from five of the 16
+libraries, the three Wikipedia ones among them. A new filter, `answerable_abstained`, rejects a
+fully answerable target that hedges ("the sources do not specify").
+
+Weak spots read from this run:
+
+- The partial type yields about 3 of 5 candidates.
+- `quote_shortened` repairs (9 in this run) can produce a quote that starts
+  mid-sentence.
+- Fiction dialogue is occasionally misread by the teacher.
+
+One run of 113 candidates is a check of the pipeline, not an estimate of the
+full build's kept rate. The dry-run files are local and not in the
+repository.
+
+#### Earlier dry runs (gpt-4o-mini, old chunks)
+
+Kept as history. They used the previous teacher and the old chunks, so their
+rates are not comparable with the run above.
+
+- 2026-10-23: 9 of 30 candidates kept.
+- 2026-11-06: 90 of 101 kept (89.1%), after near-miss repair, a reworded
+  two-source question prompt and concurrency were added. That run mostly
+  replayed cached teacher answers, so it measured the repairs and filters and
+  not a fresh sample.
 
 ### Not done yet
 
-- The latest dry run has not been confirmed as read by hand.
+- The 2026-12-28 dry run has not been read by hand.
 - The full build (`--target 3000`) has not been run. There is no dataset.
 - The dataset card and `scripts/push_dataset.py` are not written. Nothing is
   on the Hugging Face Hub.
@@ -122,18 +220,20 @@ peak (50-step smoke run).
 - There is no training script beyond the smoke test, no fine-tuned model, no
   ablations, no serving gateway and no cost measurement.
 
-### Open decisions
+### Open items
 
-These are recorded in the [`PLAN.md`](./PLAN.md) status block and none has
-been acted on in the code:
+The teacher question, the re-chunk and the licence were settled on 2026-12-28
+and are no longer open. What remains, also recorded in the
+[`PLAN.md`](./PLAN.md) status block:
 
-- OpenAI lists gpt-4o-mini for shutdown on 2027-01-14 (deprecations page,
-  checked 2026-12-28). It is the teacher, the Phase 0 baseline and the app's
-  default answer model. The teacher and baseline question has to be settled
-  before the full build, and one dataset must not mix teachers.
-- The app's chunker drops the separators it splits on, and PDF extraction
-  leaves page markers in the chunk text. Both are to be fixed as one re-chunk
-  event before the full build, followed by a new dry run.
+- No gpt-6-luna baseline exists yet (see the Phase 0 baseline above). It is
+  measured in Phase 2.
+- The retrieval eval numbers checked into the app
+  (`rag-knowledge-base/eval-results.md`, 2026-10-13) were measured on
+  old-style chunks and have not been re-run. Documents already stored in a
+  database were chunked by the old code and need re-uploading.
+- Nothing that needs the database was run on 2026-12-28, because the Supabase
+  project was unreachable.
 - The base model stays Qwen3-4B-Instruct-2507 (text-only, non-thinking, and
   the model measured on this GPU). Qwen3.5-4B is re-checked at the start of
   Phase 3.
@@ -167,6 +267,8 @@ bash scripts/install-deps.sh
 bash scripts/download-models.sh
 
 # 5. Keys: HF_TOKEN, WANDB_API_KEY, OPENAI_API_KEY
+#    Never `source` this file in a shell. The scripts load it with
+#    python-dotenv.
 cp .env.example .env
 
 # 6. Health check: tests, compile, installed stack, GPU
@@ -205,7 +307,7 @@ memory and a 24 GB swap file.
 python -m pytest -q
 ```
 
-74 tests on 2026-12-28. They need no GPU, no network and no API key: the
+83 tests on 2026-12-28. They need no GPU, no network and no API key: the
 contract, corpus, retrieval, filter, split and teacher tests use the standard
 library and stub clients. Tests that import `openai` or `python-dotenv` skip
 when those packages are missing. The contract test reads the app's contract
@@ -213,8 +315,16 @@ file, so it needs the whole repository checked out.
 
 The repository's CI workflow
 ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs this suite
-with only `pytest` installed, next to the app's lint, typecheck and unit
-tests.
+with `pytest`, `openai` and `python-dotenv` installed, next to the app's
+lint, typecheck and unit tests on Node 26. The workflow has not run on GitHub
+yet.
+
+## License
+
+The code is under the MIT license ([`LICENSE`](../LICENSE) at the repository
+root). The corpus documents keep their own licenses, listed in
+[`data/corpus-manifest.json`](./data/corpus-manifest.json), and are not in
+git.
 
 ## Layout
 

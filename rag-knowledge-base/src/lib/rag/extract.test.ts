@@ -8,8 +8,8 @@ import {
 
 // Why: the upload route and the corpus export script both classify files with
 // these helpers, so the extension fallback and the supported list are pinned
-// here. The PDF branch needs a real PDF and is exercised by the manual smoke
-// script (scripts/test-extract.ts), not by this suite.
+// here. The PDF branch needs a real PDF: extract.pdf.test.ts builds one in
+// memory and covers it, and scripts/test-extract.ts is the manual smoke check.
 describe("inferMimeType", () => {
   it.each([
     ["handbook.pdf", "application/pdf"],
