@@ -6,7 +6,7 @@ For the project overview, the headline results and how this app relates to the f
 
 **Stack:** Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · Postgres + pgvector on Supabase · Prisma 7 · Clerk auth · OpenAI (`text-embedding-3-small` for embeddings, `gpt-4o-mini` as the default answer model) · Vercel AI SDK v7 · Tailwind 4.
 
-**Status (2026-12-28):** feature-complete for its scope, runs locally, not deployed. `gpt-4o-mini` is deprecated by OpenAI with a shutdown date of 2027-01-14; the replacement is an open decision, see [Limitations](#limitations).
+**Status (2026-12-28):** feature-complete for its scope, runs locally, not deployed. The chat-panel fix of 2026-12-28 is verified by unit test, typecheck and build, not yet re-tested in a browser. `gpt-4o-mini` is deprecated by OpenAI with a shutdown date of 2027-01-14; the replacement is an open decision, see [Limitations](#limitations).
 
 ---
 

@@ -1,0 +1,245 @@
+# rag-finetune: grounded-answer fine-tune
+
+This folder is the second half of the repository. The first half,
+[`rag-knowledge-base`](../rag-knowledge-base), is a document Q&A app that
+answers with citations and checks every citation against the retrieved
+chunks. This half distills that grounded-answer behaviour from a hosted model
+into a self-hosted 4B model (Qwen3-4B-Instruct-2507) with QLoRA, on a filtered
+synthetic dataset, so the app can answer from a model served on one 12 GB GPU.
+
+**Status as of 2026-12-28:** Phase 0 (setup and integration seam) is done.
+Phase 1 (dataset) is in progress. No model has been fine-tuned yet, and no
+dataset has been published. Details are in [Status](#status).
+
+## How it connects to the app
+
+The app owns a versioned prompt contract,
+[`rag-knowledge-base/contract/prompt-contract.json`](../rag-knowledge-base/contract/prompt-contract.json).
+It holds the system prompt, the citation line pattern and quote-length cap,
+the chunking and sampling settings, golden prompts and golden citation
+verdicts, and a sha256 over all of it (currently `00e407e9…`). The Python side
+only reads that file through [`ragft/contract.py`](./ragft/contract.py). It
+never re-types a prompt or a regex.
+
+Two tests keep training and serving in step. A vitest test in the app fails
+when the contract file no longer matches the code, and
+[`tests/test_contract.py`](./tests/test_contract.py) fails when the Python
+prompt renderer or citation checker stops reproducing the golden samples. A
+dataset or a model is only valid for the app while the hashes match.
+
+The citation check is deterministic: a citation counts when it names a
+document that was provided and its quote is a verbatim substring of that
+document's text as the model saw it. It is reported two ways. The strict rule
+takes the quote as written. The lenient rule first strips one pair of wrapping
+quotation marks. No LLM judge is involved in this metric.
+
+## Pipeline
+
+Each stage maps to a file that exists today.
+
+| Stage | Where | What it does |
+|---|---|---|
+| Contract | [`ragft/contract.py`](./ragft/contract.py), [`tests/test_contract.py`](./tests/test_contract.py) | Loads the app's contract, refuses a file whose hash does not match its body, renders prompts and scans citations the way the app does |
+| Corpus | [`data/corpus-manifest.json`](./data/corpus-manifest.json), [`scripts/fetch_corpus.py`](./scripts/fetch_corpus.py) | Lists the public source documents with their licenses and downloads them into `data/raw/` (not tracked) |
+| Chunks | [`../rag-knowledge-base/scripts/export-corpus.ts`](../rag-knowledge-base/scripts/export-corpus.ts), [`scripts/corpus_stats.py`](./scripts/corpus_stats.py) | Chunks the corpus with the app's own extraction and chunking code, then writes a quality report |
+| Retrieval simulation | [`ragft/corpus.py`](./ragft/corpus.py), [`ragft/retrieval_sim.py`](./ragft/retrieval_sim.py) | Builds each training context inside one library with a small BM25: the gold chunk plus plausible neighbours, or a hard negative with the gold chunk and its overlapping neighbours removed |
+| Teacher generation | [`ragft/teacher.py`](./ragft/teacher.py), [`ragft/client.py`](./ragft/client.py) | Generates questions, then answers through the production system prompt and sampling settings; every call is cached on disk |
+| Repair and filter | [`ragft/filters.py`](./ragft/filters.py) | Rewrites near-miss citations to the exact document name and source span, then rejects anything that still fails; every repair and rejection is counted |
+| Split | [`ragft/split.py`](./ragft/split.py) | Splits by library so no document appears in more than one of train, validation and test |
+| Build | [`scripts/build_dataset.py`](./scripts/build_dataset.py) | Runs the stages above with a thread pool and writes the candidates, the kept set and the stats |
+| Serving | [`scripts/serve.sh`](./scripts/serve.sh), [`scripts/serve-bg.sh`](./scripts/serve-bg.sh), [`scripts/smoke_serve.py`](./scripts/smoke_serve.py) | Serves a model with vLLM under the fixed name `rag-grounded` and streams the golden prompts through it as a gate |
+| Training smoke test | [`scripts/smoke_train.py`](./scripts/smoke_train.py) | 4-bit load, proof that the loss covers the assistant completion only, throughput and peak VRAM. It is not the training recipe |
+| Scoring | [`scripts/rescore.py`](./scripts/rescore.py) | Re-scores the app's generation-eval output under the current contract without calling a model |
+
+The app reaches a served model through three environment variables
+(`CHAT_BASE_URL`, `CHAT_MODEL_ID`, `CHAT_API_KEY`), with no change to its
+route or UI. Embeddings always stay on OpenAI.
+
+## Status
+
+| Phase | State |
+|---|---|
+| 0. Setup and seam | Done 2026-10-13 |
+| 1. Dataset | In progress |
+| 2. Baseline eval | Not started |
+| 3. Training | Not started |
+| 4. Eval and analysis | Not started |
+| 5. Serving and integration | Not started |
+| 6. Packaging | Not started |
+
+### Phase 0 baseline
+
+The app's production answer path (real hybrid retrieval, real prompt) was run
+on the 12 questions of the Aurora test handbook, once per model, on
+2026-10-13. Question 1 is excluded because the system prompt's format example
+contains its answer, which leaves **n=11**. Scored under contract `00e407e9…`.
+
+| Metric (n=11) | gpt-4o-mini | Qwen3-4B-Instruct-2507, base |
+|---|---|---|
+| Citation precision, lenient | 45.5% (5 of 11 citations) | 30.0% (3 of 10 citations) |
+| Citation precision, strict | 0.0% | 30.0% |
+| Replies with at least one valid citation | 45.5% | 27.3% |
+| Format-compliant replies | 100% | 100% |
+| Median time to first token | 773 ms | 347 ms |
+
+The sample is small, so this is a baseline to beat and not a benchmark.
+gpt-4o-mini wraps every quote in quotation marks, which fails the strict rule;
+its remaining misses are wrong document names and light paraphrases. The base
+4B model copies text verbatim but often cites the wrong document name. Both
+failure modes are training targets. The latency row compares a hosted API
+with a local RTX 3060 and is not a like-for-like measurement.
+
+Sources: [`results/phase0/`](./results/phase0), re-scored into
+[`rescore-lenient-contract.json`](./results/phase0/rescore-lenient-contract.json).
+The files in [`results/smoke/`](./results/smoke) are the 2026-10-12 smoke
+records, written under the earlier contract hash `943f4e1c…`.
+
+Also measured in Phase 0 on the RTX 3060 12 GB: vLLM 0.31 serves the 4B in
+bf16 at 10.9 GB, and QLoRA r=16 trains it at about 600 tokens/s with a 3.4 GB
+peak (50-step smoke run).
+
+### Phase 1 so far
+
+- **Corpus (2026-10-13):** 101 public documents in 16 libraries (104 files,
+  45 of them PDFs), 12,735 chunks. Report:
+  [`results/phase1/corpus-report.md`](./results/phase1/corpus-report.md).
+- **Build pipeline:** implemented and unit-tested (74 tests).
+- **Dry runs** with gpt-4o-mini as teacher: 9 of 30 candidates kept on
+  2026-10-23, then 90 of 101 kept (89.1%) on 2026-11-06 after near-miss
+  repair, a reworded two-source question prompt and concurrency were added.
+  The second run mostly replayed cached teacher answers, so it measures the
+  repairs and filters and not a fresh sample. The dry-run files are local and
+  not in the repository.
+
+### Not done yet
+
+- The latest dry run has not been confirmed as read by hand.
+- The full build (`--target 3000`) has not been run. There is no dataset.
+- The dataset card and `scripts/push_dataset.py` are not written. Nothing is
+  on the Hugging Face Hub.
+- The Phase 2 metric module (bootstrap intervals, abstention metrics, a judge
+  for correctness) is not written. `scripts/rescore.py` is the small version.
+- There is no training script beyond the smoke test, no fine-tuned model, no
+  ablations, no serving gateway and no cost measurement.
+
+### Open decisions
+
+These are recorded in the [`PLAN.md`](./PLAN.md) status block and none has
+been acted on in the code:
+
+- OpenAI lists gpt-4o-mini for shutdown on 2027-01-14 (deprecations page,
+  checked 2026-12-28). It is the teacher, the Phase 0 baseline and the app's
+  default answer model. The teacher and baseline question has to be settled
+  before the full build, and one dataset must not mix teachers.
+- The app's chunker drops the separators it splits on, and PDF extraction
+  leaves page markers in the chunk text. Both are to be fixed as one re-chunk
+  event before the full build, followed by a new dry run.
+- The base model stays Qwen3-4B-Instruct-2507 (text-only, non-thinking, and
+  the model measured on this GPU). Qwen3.5-4B is re-checked at the start of
+  Phase 3.
+- The locked Python stack is about 12 weeks old (vLLM 0.31). It is upgraded
+  as one set at a phase boundary, not in the middle of the dataset build.
+
+## Setup
+
+Training and serving need Linux and an NVIDIA GPU. The setup used here is
+Windows with WSL2 (Ubuntu), an RTX 3060 12 GB, Python 3.12 managed by `uv`,
+and the code on the Windows drive. The venv and the Hugging Face cache live
+on the Linux filesystem because `/mnt/<drive>` is slow for many small files.
+Use the Windows NVIDIA driver only; do not install a Linux NVIDIA driver
+inside WSL.
+
+The scripts default to `CODE=/mnt/d/dev/RAG/rag-finetune` and
+`VENV=~/.venvs/ragft`. Set `CODE` and `VENV` if your paths differ. Run them
+in this order, inside Ubuntu, from this folder:
+
+```bash
+# 1. System packages, once, as root. From Windows, in this folder:
+#      wsl -d Ubuntu -u root -- bash scripts/setup-ubuntu.sh --system
+
+# 2. uv, Python 3.12, the venv, HF_HOME
+bash scripts/setup-ubuntu.sh
+
+# 3. Dependencies, at the versions in requirements.lock.txt
+bash scripts/install-deps.sh
+
+# 4. Base models into the Hugging Face cache (about 12 GB)
+bash scripts/download-models.sh
+
+# 5. Keys: HF_TOKEN, WANDB_API_KEY, OPENAI_API_KEY
+cp .env.example .env
+
+# 6. Health check: tests, compile, installed stack, GPU
+bash scripts/check-env.sh
+```
+
+`install-deps.sh` was changed on 2026-12-28 to install from the lock file by
+default (`--refresh` re-resolves). That path has been syntax-checked but not
+yet run end to end.
+
+To serve the base model and check it against the contract's golden prompts:
+
+```bash
+bash scripts/serve-bg.sh            # prints READY when /v1/models answers
+source ~/.venvs/ragft/bin/activate
+python scripts/smoke_serve.py --all
+bash scripts/serve-bg.sh --stop
+```
+
+To build a small dry run (spends a few cents of OpenAI usage, needs
+`data/generated/chunks.jsonl` from the corpus steps):
+
+```bash
+python scripts/fetch_corpus.py
+# in ../rag-knowledge-base:
+#   npm run export:corpus -- --in <dir of source docs> --out <chunks.jsonl>
+python scripts/build_dataset.py --limit 100 --dry-run
+```
+
+WSL memory is set in `%USERPROFILE%\.wslconfig`; this setup uses 10 GB of
+memory and a 24 GB swap file.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+74 tests on 2026-12-28. They need no GPU, no network and no API key: the
+contract, corpus, retrieval, filter, split and teacher tests use the standard
+library and stub clients. Tests that import `openai` or `python-dotenv` skip
+when those packages are missing. The contract test reads the app's contract
+file, so it needs the whole repository checked out.
+
+The repository's CI workflow
+([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs this suite
+with only `pytest` installed, next to the app's lint, typecheck and unit
+tests.
+
+## Layout
+
+```
+rag-finetune/
+  ragft/                  package: contract, corpus, retrieval_sim, teacher,
+                          client, filters, split
+  scripts/                build, corpus, serving, smoke and setup scripts
+  tests/                  pytest suite
+  data/
+    corpus-manifest.json  tracked: sources, licenses, selection criteria
+    raw/, generated/      not tracked: downloads, chunks, dry runs, cache
+  results/                tracked: phase0, phase1 and smoke records
+  PLAN.md                 the plan, with a dated status block
+  PROGRESS.md             dated log of every step, failures included
+  pyproject.toml          dependencies (lower bounds)
+  requirements.lock.txt   the exact versions the measurements were taken on
+```
+
+## Further reading
+
+- [`PLAN.md`](./PLAN.md): the integration-checked plan, the phase
+  definitions and exit criteria, risks, and what a result may honestly claim.
+- [`PROGRESS.md`](./PROGRESS.md): the dated log, including what failed and
+  how it was fixed.
+- [`prompt-contract.json`](../rag-knowledge-base/contract/prompt-contract.json):
+  the contract both halves are pinned to.
+- [`rag-knowledge-base/README.md`](../rag-knowledge-base/README.md): the app.

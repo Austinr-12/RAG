@@ -416,10 +416,10 @@ the latency and cost table is recorded.
 
 ### Phase 6: packaging (3 to 4 days)
 
-- A root README indexing both projects. The `rag-finetune` README (a landing
+- Done 2026-12-28: a root README indexing both projects. The `rag-finetune` README (a landing
   page since 2026-12-28) gets the results table, ablation chart and
   reproduction steps once those results exist.
-- Fix the stale README references in `rag-knowledge-base`.
+- Done 2026-12-28: stale README references in `rag-knowledge-base` fixed.
 - Hub links for model, adapter and dataset, each carrying the contract hash.
 
 ## 8. App-side change list

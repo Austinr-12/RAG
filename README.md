@@ -2,7 +2,7 @@
 
 Document Q&A with machine-checked citations: hybrid search reaches hit@5 1.000 / MRR 0.944 on a 12-question fixture (dense-only: 0.917 / 0.861), and a QLoRA fine-tune is in progress to move answer generation from a hosted API to a self-hosted 4B model.
 
-**Status (2026-12-28):** the app is feature-complete and runs locally; it is not deployed. The fine-tune has finished Phase 0 (baselines and hardware checks) and is in Phase 1 (dataset build). No fine-tuned model exists yet.
+**Status (2026-12-28):** the app is feature-complete and runs locally; it is not deployed. A chat-panel fix made on 2026-12-28 is verified by unit test, typecheck and build, and has not yet been re-tested in a browser. The fine-tune has finished Phase 0 (baselines and hardware checks) and is in Phase 1 (dataset build). No fine-tuned model exists yet.
 
 **App stack:** Next.js 16 (App Router, Turbopack) · TypeScript · Postgres + pgvector on Supabase · Prisma 7 · Clerk auth · OpenAI (`text-embedding-3-small` + `gpt-4o-mini`) · Vercel AI SDK v7 · Tailwind 4.
 
@@ -52,9 +52,9 @@ The 12 Aurora questions run through the production answer path; q1 is excluded b
 
 ### Fine-tune progress (Phase 1, dataset build)
 
-- Corpus collected: 104 public documents in 16 libraries (101 pass the quality checks), 12,735 chunks produced by the app's own ingestion code ([`corpus-report.md`](./rag-finetune/results/phase1/corpus-report.md)).
+- Corpus collected: 101 public documents in 16 libraries (104 files after splitting; 101 of the 104 files pass the quality checks), 12,735 chunks produced by the app's own ingestion code ([`corpus-report.md`](./rag-finetune/results/phase1/corpus-report.md)).
 - Build pipeline implemented and unit-tested: context simulation, teacher generation with a response cache, citation repair and filters, split by library.
-- Latest dry run (2026-11-06): 90 of 101 candidates kept (89.1%), up from 9 of 30 on 2026-10-23.
+- Latest dry run (2026-11-06): 90 of 101 candidates kept (89.1%), up from 9 of 30 on 2026-10-23. It was mostly a replay of cached teacher answers and predates the last two filter changes, so it is not a fresh sample.
 - Remaining for Phase 1 exit: hand-read of the dry run, the full 3,000-example build, the dataset card and the Hub push (the push script is not written yet).
 
 ## Architecture

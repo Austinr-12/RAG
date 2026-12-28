@@ -571,7 +571,9 @@ cleaned up before Phase 1 continues. No paid API call was made.
 - **Docs:** `PLAN.md` has a dated status block and its 2026-09-16 scan
   sections are marked as such; this log has the 2026-11-06 entry above;
   `README.md` is new. Personal machine details were removed from older
-  entries here, and the database project reference is masked.
+  entries here, and the database project reference is masked in the current files (earlier
+  commits, already pushed, still contain it; it is an identifier, not a
+  credential).
 - **Checks at the end of the session:** `python -m pytest -q` in the Ubuntu
   venv: `74 passed`. In `rag-knowledge-base`: `npm test` 155 passed in 16
   files, `npx eslint` clean, `npx tsc --noEmit` clean.

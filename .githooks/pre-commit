@@ -22,14 +22,19 @@ patterns=(
 regex=$(IFS='|'; echo "${patterns[*]}")
 
 found=0
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   [[ -z "$file" ]] && continue
   case "$file" in *.env.example|*/.env.example) continue ;; esac
   # Why: only file:line is printed, never the matching text. Echoing a hit,
   # even masked, puts the secret into the terminal scrollback and into any
   # agent transcript or CI log that captured this output.
   # -a so a hit in a binary-looking file still yields line numbers.
-  lines=$(git show ":$file" 2>/dev/null | grep -anE "$regex" | cut -d: -f1)
+  if ! content=$(git show ":$file" 2>/dev/null | tr -d '\000'); then
+    echo "pre-commit: could not read staged file: $file" >&2
+    found=1
+    continue
+  fi
+  lines=$(grep -anE "$regex" <<< "$content" | cut -d: -f1)
   if [[ -n "$lines" ]]; then
     echo "pre-commit: possible credential in staged file: $file" >&2
     while IFS= read -r n; do
@@ -37,7 +42,7 @@ while IFS= read -r file; do
     done <<< "$lines"
     found=1
   fi
-done < <(git diff --cached --name-only --diff-filter=ACMR)
+done < <(git -c core.quotepath=off diff --cached --name-only -z --diff-filter=ACMR)
 
 if [[ $found -eq 1 ]]; then
   echo "pre-commit: commit refused. Remove the secret (or use --no-verify for a confirmed false positive)." >&2
