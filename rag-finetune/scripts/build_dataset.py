@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from ragft.client import ChatClient, Endpoint  # noqa: E402
+from ragft.client import DEFAULT_OPENAI_MODEL, ChatClient, Endpoint  # noqa: E402
 from ragft.contract import flatten, load_contract  # noqa: E402
 from ragft.corpus import Chunk, Corpus  # noqa: E402
 from ragft.filters import FilterStats, check_example, drop_duplicates, repair_example  # noqa: E402
@@ -309,7 +309,7 @@ def main() -> int:
     ap.add_argument("--oversample", type=float, default=1.5)
     ap.add_argument("--types", default=",".join(MIX), help="comma list of types to build")
     ap.add_argument("--seed", type=int, default=20261023)
-    ap.add_argument("--teacher", default="gpt-4o-mini")
+    ap.add_argument("--teacher", default=DEFAULT_OPENAI_MODEL, help="OpenAI model id of the teacher")
     ap.add_argument("--workers", type=int, default=5, help="concurrent teacher jobs")
     ap.add_argument("--dry-run", action="store_true", help="write the review files under data/generated/ instead of the dataset")
     args = ap.parse_args()
@@ -333,6 +333,10 @@ def main() -> int:
 
     golds_wanted = sum(quota.values()) + 50
     golds = sample_gold_chunks(corpus, golds_wanted, rng)
+    # Why: the sampler returns chunks library by library and the types are
+    # filled in order, so without a shuffle each type draws from a few
+    # libraries only (a 100-candidate run never reached the Wikipedia ones).
+    rng.shuffle(golds)
     if len(golds) < golds_wanted:
         print(f"warning: gold pool has {len(golds)} chunks, the plan asked for {golds_wanted} "
               f"(MAX_PER_DOCUMENT={MAX_PER_DOCUMENT}); the types built last may fall short", file=sys.stderr, flush=True)

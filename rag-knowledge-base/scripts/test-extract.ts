@@ -18,6 +18,7 @@ import { extractText } from "../src/lib/rag/extract.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(here, "fixtures");
+const generatedPdfPath = join(fixturesDir, "sample.pdf");
 
 const SAMPLE_TXT = `Sample plain-text document.
 
@@ -35,27 +36,43 @@ round-trips intact, the .txt path is sound.
 End of sample.
 `;
 
-const SAMPLE_PDF_TEXT =
-  "Hello from the sample PDF. If you can read this line, pdf-parse extracted text correctly.";
+// Two pages, so the check below can prove that pdf-parse's page marker lines
+// ("-- 1 of 2 --") are not left in the extracted text.
+const SAMPLE_PDF_PAGES = [
+  "Hello from the sample PDF. If you can read this line, pdf-parse extracted text correctly.",
+  "Second page of the sample PDF. Page markers must not appear between pages.",
+];
 
-// Build a minimal but spec-valid single-page PDF. xref byte offsets are
-// computed (never hand-typed) so pdfjs — which is strict about the xref
-// table — accepts it. latin1 throughout keeps string length == byte length.
-function buildMinimalPdf(message: string): Buffer {
-  const text = message
-    .replace(/\\/g, "\\\\")
-    .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
-  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET\n`;
+// Why: pdf-parse separates pages with a "-- N of M --" line unless told not
+// to. That line is not document text and must never reach the chunker.
+const PAGE_MARKER = /-- \d+ of \d+ --/;
+
+// Build a minimal but spec-valid PDF with one page per message. xref byte
+// offsets are computed (never hand-typed) so pdfjs — which is strict about the
+// xref table — accepts it. latin1 throughout keeps string length == byte length.
+function buildMinimalPdf(messages: string[]): Buffer {
+  // Object numbers: 1 catalog, 2 page tree, 3 font, then a page object and
+  // its content stream for every message.
+  const pageObj = (i: number) => 4 + 2 * i;
   const objects = [
     `<< /Type /Catalog /Pages 2 0 R >>`,
-    `<< /Type /Pages /Kids [3 0 R] /Count 1 >>`,
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ` +
-      `/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
-    `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\n` +
-      `stream\n${stream}endstream`,
+    `<< /Type /Pages /Kids [${messages.map((_, i) => `${pageObj(i)} 0 R`).join(" ")}] ` +
+      `/Count ${messages.length} >>`,
     `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`,
   ];
+  messages.forEach((message, i) => {
+    const text = message
+      .replace(/\\/g, "\\\\")
+      .replace(/\(/g, "\\(")
+      .replace(/\)/g, "\\)");
+    const stream = `BT /F1 12 Tf 72 700 Td (${text}) Tj ET\n`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ` +
+        `/Contents ${pageObj(i) + 1} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\n` +
+        `stream\n${stream}endstream`,
+    );
+  });
 
   let body = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   const offsets: number[] = [];
@@ -85,11 +102,11 @@ function mimeFor(path: string): string {
 async function ensureFixtures(): Promise<string[]> {
   if (!existsSync(fixturesDir)) await mkdir(fixturesDir, { recursive: true });
   const txtPath = join(fixturesDir, "sample.txt");
-  const pdfPath = join(fixturesDir, "sample.pdf");
+  const pdfPath = generatedPdfPath;
   if (!existsSync(txtPath)) await writeFile(txtPath, SAMPLE_TXT, "utf8");
-  if (!existsSync(pdfPath)) {
-    await writeFile(pdfPath, buildMinimalPdf(SAMPLE_PDF_TEXT));
-  }
+  // Always rewritten: the folder is gitignored, and a one-page PDF left over
+  // from an older version of this script could not show a page marker.
+  await writeFile(pdfPath, buildMinimalPdf(SAMPLE_PDF_PAGES));
   return [pdfPath, txtPath];
 }
 
@@ -122,7 +139,23 @@ async function runOne(path: string): Promise<void> {
     failures++;
     return;
   }
-  console.log("✓ non-empty extraction");
+  if (PAGE_MARKER.test(text)) {
+    console.error('❌ extraction contains a pdf-parse page marker ("-- N of M --")');
+    failures++;
+    return;
+  }
+  // The generated PDF has two pages: both must be there, on separate lines.
+  if (path === generatedPdfPath) {
+    const [first, second] = SAMPLE_PDF_PAGES;
+    const a = text.indexOf(first);
+    const b = text.indexOf(second);
+    if (a < 0 || b < a || !text.slice(a + first.length, b).includes("\n")) {
+      console.error("❌ generated PDF: pages missing or not separated by a newline");
+      failures++;
+      return;
+    }
+  }
+  console.log("✓ non-empty extraction, no page markers");
 }
 
 const args = process.argv.slice(2);

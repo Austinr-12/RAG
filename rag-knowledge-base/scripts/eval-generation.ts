@@ -6,8 +6,9 @@
 // The generation-side twin of scripts/eval.ts. For every question it runs the
 // PRODUCTION answer path — hybrid retrieval → buildRetrievalPrompt →
 // streamText with the pinned sampling — against whichever chat model the env
-// selects (gpt-4o-mini by default, or CHAT_BASE_URL / CHAT_MODEL_ID; see
-// src/lib/rag/model.ts). Run it once per provider to compare them on identical
+// selects (OpenAI gpt-6-luna with reasoning off by default, or CHAT_BASE_URL /
+// CHAT_MODEL_ID; see src/lib/rag/model.ts, which also applies the reasoning
+// setting, so this script passes only the pinned sampling). Run it once per provider to compare them on identical
 // inputs. It calls the modules directly rather than POSTing to /api/chat, so
 // Clerk auth and the 200-chats/day limit don't get in the way.
 //

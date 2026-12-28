@@ -2,7 +2,7 @@
 model and verify the replies with the app's own citation rule.
 
     python scripts/smoke_serve.py                 # vLLM at localhost:8000, model rag-grounded
-    python scripts/smoke_serve.py --openai        # gpt-4o-mini through the same client
+    python scripts/smoke_serve.py --openai        # gpt-6-luna through the same client
     python scripts/smoke_serve.py --all           # include the no-sources prompt
     python scripts/smoke_serve.py --json outputs/smoke/serve.json
 
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from ragft.client import ChatClient, Endpoint  # noqa: E402
+from ragft.client import DEFAULT_OPENAI_MODEL, ChatClient, Endpoint  # noqa: E402
 from ragft.contract import build_messages, load_contract, scan_citations  # noqa: E402
 
 
@@ -30,7 +30,7 @@ def main() -> int:
     ap.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     ap.add_argument("--model", default="rag-grounded")
     ap.add_argument("--api-key", default="dev")
-    ap.add_argument("--openai", action="store_true", help="call api.openai.com gpt-4o-mini instead")
+    ap.add_argument("--openai", action="store_true", help=f"call api.openai.com {DEFAULT_OPENAI_MODEL} instead")
     ap.add_argument("--all", action="store_true", help="include the no-sources golden prompt")
     ap.add_argument("--json", type=Path, help="write results as JSON here")
     args = ap.parse_args()
@@ -49,6 +49,10 @@ def main() -> int:
         f"contract sha256: {contract.sha256[:12]}  "
         f"temperature={contract.temperature} max_tokens={contract.max_output_tokens}"
     )
+    # Why: the two endpoints take different parameter names (see ragft.client),
+    # so show what this one is really sent.
+    shaped = client.request_kwargs([], seed=0)
+    print(f"request: { {k: v for k, v in shaped.items() if k not in ('model', 'messages')} }")
     print(f"served models: {client.list_models()}\n")
 
     failures = 0

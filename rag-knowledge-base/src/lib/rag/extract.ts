@@ -36,7 +36,12 @@ export async function extractText(
   if (mimeType === "application/pdf") {
     const parser = new PDFParse({ data: buffer });
     try {
-      const { text } = await parser.getText();
+      // Why: by default pdf-parse appends a marker line after every page
+      // ("-- 1 of 12 --"). It is not document text, yet it would be embedded,
+      // full-text indexed and quotable in citations. An empty pageJoiner is
+      // the documented way to turn it off; pages are still separated by a
+      // blank line.
+      const { text } = await parser.getText({ pageJoiner: "" });
       return text;
     } finally {
       // Why: pdfjs spins up a worker; leaking it eventually OOMs the route.

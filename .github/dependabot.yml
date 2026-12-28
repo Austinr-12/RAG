@@ -1,0 +1,23 @@
+# Weekly dependency and security update pull requests.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /rag-knowledge-base
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Prisma's "latest" tag on npm is Prisma 8, a different product line.
+      - dependency-name: prisma
+        update-types: [version-update:semver-major]
+      - dependency-name: "@prisma/*"
+        update-types: [version-update:semver-major]
+  # rag-finetune is left out on purpose: its GPU stack (vLLM pins torch) is
+  # upgraded by hand as one set at a phase boundary, then smoke-tested.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

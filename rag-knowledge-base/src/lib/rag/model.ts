@@ -1,11 +1,16 @@
 import { createOpenAI, openai } from "@ai-sdk/openai";
-import type { LanguageModel } from "ai";
+import {
+  defaultSettingsMiddleware,
+  wrapLanguageModel,
+  type LanguageModel,
+} from "ai";
 import { MAX_HISTORY_CHARS } from "@/lib/chat/sanitize";
 import { CHAT_MODEL } from "@/lib/rag/prompt";
 
 // Why: the answer generator is swappable by env so a self-hosted, fine-tuned
-// model (vLLM or any OpenAI-compatible server) can replace gpt-4o-mini with
-// zero changes to the route or the UI. Three traps this module exists to avoid:
+// model (vLLM or any OpenAI-compatible server) can replace the hosted default
+// (CHAT_MODEL in prompt.ts) with zero changes to the route or the UI. Four
+// traps this module exists to avoid:
 //
 //   1. `openai("id")` in @ai-sdk/openai v4 targets the Responses API
 //      (/v1/responses). Self-hosted servers implement Chat Completions, so the
@@ -17,16 +22,28 @@ import { CHAT_MODEL } from "@/lib/rag/prompt";
 //   3. createOpenAI() falls back to OPENAI_API_KEY when no apiKey is passed —
 //      which would send the real OpenAI key to a third-party host. The custom
 //      path therefore ALWAYS passes an explicit key, a placeholder if needed.
+//   4. The hosted default is a reasoning model. Left alone it reasons at
+//      effort "medium", and @ai-sdk/openai then silently DROPS the pinned
+//      temperature (a call warning, no error) while reasoning tokens eat into
+//      the output cap. getChatModel therefore bakes reasoning effort "none"
+//      into the default model, so no call site can forget it.
 //
 // Env:
 //   CHAT_BASE_URL            e.g. http://localhost:8000/v1 (must include /v1).
-//                            Unset → OpenAI gpt-4o-mini, exactly as before.
+//                            Unset → the OpenAI default, CHAT_MODEL.
 //   CHAT_MODEL_ID            required with CHAT_BASE_URL; the served model name.
 //   CHAT_API_KEY             optional bearer token for the custom server.
 //   CHAT_MAX_HISTORY_CHARS   optional tighter history budget for small-context
 //                            models (see sanitizeChatMessages).
 
 export const CUSTOM_PROVIDER_NAME = "rag-custom";
+
+// Why: "none" is the only effort at which the hosted default accepts
+// `temperature` (per OpenAI's docs and the capability table shipped in
+// @ai-sdk/openai), and with no reasoning tokens the whole CHAT_MAX_OUTPUT_TOKENS
+// budget goes to the visible answer. It also keeps the hosted model comparable
+// with the self-hosted one, which does not reason either.
+export const OPENAI_REASONING_EFFORT = "none";
 const PLACEHOLDER_API_KEY = "not-needed";
 
 type Env = Record<string, string | undefined>;
@@ -102,11 +119,30 @@ function parseHistoryBudget(raw: string | undefined): number {
   return Math.min(n, MAX_HISTORY_CHARS);
 }
 
-/** Build the AI SDK model for a resolved config. */
+/**
+ * Build the AI SDK model for a resolved config. Callers pass the pinned
+ * sampling (CHAT_TEMPERATURE, CHAT_MAX_OUTPUT_TOKENS) to streamText themselves;
+ * the provider-specific setting that makes it take effect lives here.
+ */
 export function getChatModel(
   config: ChatModelConfig = resolveChatModelConfig(),
 ): LanguageModel {
-  if (config.provider === "openai") return openai(config.modelId);
+  if (config.provider === "openai") {
+    // Why: a model-level default rather than a `providerOptions` argument at
+    // each streamText call, so the route and the eval scripts get it without
+    // knowing which provider they are talking to. The custom path below is
+    // deliberately left unwrapped: vLLM must not receive a reasoning field.
+    return wrapLanguageModel({
+      model: openai(config.modelId),
+      middleware: defaultSettingsMiddleware({
+        settings: {
+          providerOptions: {
+            openai: { reasoningEffort: OPENAI_REASONING_EFFORT },
+          },
+        },
+      }),
+    });
+  }
 
   const provider = createOpenAI({
     baseURL: config.baseURL,

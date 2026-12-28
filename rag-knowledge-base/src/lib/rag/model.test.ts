@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
 import { MAX_HISTORY_CHARS } from "@/lib/chat/sanitize";
 import {
   CUSTOM_PROVIDER_NAME,
   ChatModelConfigError,
+  OPENAI_REASONING_EFFORT,
   getChatModel,
   resolveChatModelConfig,
 } from "./model";
@@ -45,11 +46,11 @@ describe("resolveChatModelConfig", () => {
   it("never falls back to the OpenAI key for a custom endpoint", () => {
     const cfg = resolveChatModelConfig({
       ...CUSTOM_ENV,
-      OPENAI_API_KEY: "sk-real-openai-key",
+      OPENAI_API_KEY: "sk-fake-key",
     });
     expect(cfg.provider).toBe("custom");
     if (cfg.provider === "custom") {
-      expect(cfg.apiKey).not.toContain("sk-real-openai-key");
+      expect(cfg.apiKey).not.toContain("sk-fake-key");
       expect(cfg.apiKey.length).toBeGreaterThan(0);
     }
   });
@@ -96,9 +97,113 @@ describe("resolveChatModelConfig", () => {
   );
 });
 
+// A minimal, schema-valid Responses API reply for the stubbed fetch below.
+const RESPONSES_REPLY = {
+  id: "resp_test",
+  object: "response",
+  created_at: 0,
+  status: "completed",
+  model: CHAT_MODEL,
+  output: [
+    {
+      id: "msg_test",
+      type: "message",
+      status: "completed",
+      role: "assistant",
+      content: [{ type: "output_text", text: "ok", annotations: [] }],
+    },
+  ],
+  usage: {
+    input_tokens: 3,
+    input_tokens_details: { cached_tokens: 0 },
+    output_tokens: 1,
+    output_tokens_details: { reasoning_tokens: 0 },
+    total_tokens: 4,
+  },
+};
+
 describe("getChatModel", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("defaults to gpt-6-luna with reasoning off", () => {
+    // Why: pinned literally so a change of hosted model or effort is a
+    // deliberate edit here too; both decide whether temperature is honoured.
+    expect(CHAT_MODEL).toBe("gpt-6-luna");
+    expect(OPENAI_REASONING_EFFORT).toBe("none");
+  });
+
+  it("sends the pinned sampling and reasoning effort none on the default path", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "sk-test-key");
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify(RESPONSES_REPLY), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { text, warnings } = await generateText({
+      model: getChatModel(resolveChatModelConfig({})),
+      system: "sys",
+      prompt: "hi",
+      temperature: CHAT_TEMPERATURE,
+      maxOutputTokens: CHAT_MAX_OUTPUT_TOKENS,
+    });
+    expect(text).toBe("ok");
+    // Why: when the SDK drops temperature for a reasoning model it does not
+    // throw, it only pushes a warning. No warnings means nothing was dropped.
+    expect(warnings ?? []).toEqual([]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("https://api.openai.com/v1/responses");
+
+    const body = JSON.parse(String(init?.body));
+    expect(body.model).toBe("gpt-6-luna");
+    expect(body.reasoning).toEqual({ effort: "none" });
+    expect(body.temperature).toBe(CHAT_TEMPERATURE);
+    expect(body.max_output_tokens).toBe(CHAT_MAX_OUTPUT_TOKENS);
+    expect(body.input[0]).toMatchObject({ role: "developer", content: "sys" });
+  });
+
+  it("sends the same body when streaming, as the chat route does", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "sk-test-key");
+    // Why: the reply is irrelevant here (an empty event stream); only the
+    // outgoing request is under test.
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response("", {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = streamText({
+      model: getChatModel(resolveChatModelConfig({})),
+      system: "sys",
+      messages: [{ role: "user", content: "hi" }],
+      temperature: CHAT_TEMPERATURE,
+      maxOutputTokens: CHAT_MAX_OUTPUT_TOKENS,
+      onError: () => {},
+    });
+    await result.consumeStream();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("https://api.openai.com/v1/responses");
+    const body = JSON.parse(String(init?.body));
+    expect(body).toMatchObject({
+      model: "gpt-6-luna",
+      stream: true,
+      reasoning: { effort: "none" },
+      temperature: CHAT_TEMPERATURE,
+      max_output_tokens: CHAT_MAX_OUTPUT_TOKENS,
+    });
   });
 
   it("uses the OpenAI Responses API by default", () => {
@@ -118,7 +223,7 @@ describe("getChatModel", () => {
   });
 
   it("calls <base>/chat/completions with the pinned sampling and no OpenAI key", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "sk-real-openai-key");
+    vi.stubEnv("OPENAI_API_KEY", "sk-fake-key");
     const fetchMock = vi.fn<typeof fetch>(
       async () =>
         new Response(
@@ -166,7 +271,15 @@ describe("getChatModel", () => {
     // Custom model ids must keep the plain `system` role — the `developer`
     // role is an OpenAI reasoning-model convention that vLLM doesn't accept.
     expect(body.messages[0]).toMatchObject({ role: "system", content: "sys" });
-
-    vi.unstubAllEnvs();
+    // Why: the reasoning setting belongs to the OpenAI default only. The exact
+    // key set proves nothing else leaked into the self-hosted request either.
+    expect(body).not.toHaveProperty("reasoning_effort");
+    expect(body).not.toHaveProperty("reasoning");
+    expect(Object.keys(body).sort()).toEqual([
+      "max_tokens",
+      "messages",
+      "model",
+      "temperature",
+    ]);
   });
 });

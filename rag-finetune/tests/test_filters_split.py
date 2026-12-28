@@ -439,3 +439,12 @@ if __name__ == "__main__":
             test()
         print(f"ok  {test.__name__}")
     print(f"{len(tests)} passed")
+
+
+def test_hedges_as_unanswered_reads_prose_not_quotes():
+    from ragft.filters import hedges_as_unanswered
+
+    assert hedges_as_unanswered("The source does not specify how much activity children need.")
+    assert hedges_as_unanswered("That detail is not mentioned in the guide.")
+    assert not hedges_as_unanswered("Adults need 150 minutes a week.\n> **Guide** \u2014 does not specify a time of day")
+    assert not hedges_as_unanswered("The warranty lasts two years.")

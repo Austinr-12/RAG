@@ -3,7 +3,12 @@ import type { RetrievedChunk } from "@/lib/rag/retrieve";
 // Why: prompt construction is a pure function so it's trivially unit-testable
 // (no OpenAI, no DB) and the exact instructions the model sees are auditable.
 
-export const CHAT_MODEL = "gpt-4o-mini";
+// Why: the hosted default, used when CHAT_BASE_URL is unset. gpt-4o-mini, the
+// previous default, is shut down by OpenAI on 2027-01-14 and gpt-6-luna is its
+// listed replacement. It is a reasoning model: src/lib/rag/model.ts turns
+// reasoning off so the sampling pinned below still applies. Not part of the
+// prompt contract (the contract describes the prompt, not who answers it).
+export const CHAT_MODEL = "gpt-6-luna";
 
 // Why: sampling is pinned here instead of left to provider defaults. OpenAI
 // defaults to temperature 1.0 and vLLM reads whatever the model's

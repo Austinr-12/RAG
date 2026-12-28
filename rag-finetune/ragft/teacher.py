@@ -11,7 +11,10 @@ Two kinds of calls:
   become targets directly.
 
 Every call is cached on disk by a hash of its request, so re-running the
-builder after a crash, a filter change or a bug costs nothing. The cache file
+builder after a crash, a filter change or a bug costs nothing. The key covers
+the model id, the messages and every setting the client really sends
+(temperature, output cap, reasoning effort, seed, JSON mode), so a reply made
+by another model or under other sampling is never replayed. The cache file
 is ``data/generated/teacher-cache.jsonl`` (gitignored). The cache is shared by
 the builder's worker threads, so its reads, writes and counters take a lock.
 
@@ -39,6 +42,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CACHE = ROOT / "data" / "generated" / "teacher-cache.jsonl"
 # Finish reasons that mean the reply is not the model's complete answer.
 INCOMPLETE_FINISH_REASONS = frozenset({"length", "content_filter"})
+# Request fields that are not part of the cache key: the model and messages
+# are hashed on their own, and streaming is transport, not sampling.
+_NOT_SETTINGS = frozenset({"model", "messages", "stream", "stream_options"})
 
 
 def canonical_abstention(contract: Contract) -> str:
@@ -163,7 +169,14 @@ class Teacher:
     def _call(self, messages: list[dict[str, str]], *, production: bool = False, **opts: Any) -> str:
         """One cached completion. ``production`` marks a call whose reply can
         become a training target; it is not part of the cache key."""
-        key = ResponseCache.key(self.model, messages, **opts)
+        # Why the key is built from the client's own request and not from
+        # ``opts``: a production answer passes only a seed, and the client
+        # fills in the contract's temperature and cap and the endpoint's
+        # reasoning effort afterwards. Hashing ``opts`` alone would replay an
+        # old answer after the contract's sampling or the effort changed.
+        request = self.client.request_kwargs(messages, **opts)
+        settings = {k: v for k, v in request.items() if k not in _NOT_SETTINGS}
+        key = ResponseCache.key(self.model, messages, **settings)
         cached = self.cache.get(key)
         if cached is not None:
             return cached

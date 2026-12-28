@@ -86,6 +86,19 @@ def test_example_ids_differ_for_documents_that_share_a_long_prefix():
     assert build_dataset.Builder._id("single", chunks[0], 1) == f"single-classic-books-{names[0]}-4-1"
 
 
+def test_examples_record_the_teacher_that_made_them_and_the_default_is_gpt_6_luna():
+    from types import SimpleNamespace
+
+    from ragft.contract import load_contract
+
+    assert build_dataset.DEFAULT_OPENAI_MODEL == "gpt-6-luna"  # the --teacher default
+    corpus, contract = _corpus(), load_contract()
+    for model in (build_dataset.DEFAULT_OPENAI_MODEL, "some-other-model"):  # --teacher stays overridable
+        builder = build_dataset.Builder(corpus, SimpleNamespace(model=model), contract, seed=1, top_k=contract.top_k)
+        ex = builder._new("single", corpus.chunk(("big.pdf", 0)), 0, "What is recorded?", [], [], {})
+        assert ex.teacher_model == model and ex.contract_sha256 == contract.sha256
+
+
 def test_split_text_cuts_at_paragraphs_and_loses_nothing():
     paragraphs = [f"Paragraph {i}. " + "word " * 30 for i in range(12)]
     blob = "\r\n\r\n".join(paragraphs).encode("utf-8")  # CRLF input is normalized first

@@ -104,6 +104,27 @@ def _rendered_chars(contract: Contract, ex: Example) -> int:
     return sum(len(m["content"]) for m in ex.messages(contract)) + len(ex.target or "")
 
 
+_HEDGE_RE = re.compile(
+    r"\b(?:do|does|did)(?: not|n't) (?:specify|say|state|mention|provide|indicate|explain|include)\b"
+    r"|\bnot (?:specified|stated|mentioned|provided|explained)\b"
+    r"|\bI don't have\b",
+    re.IGNORECASE,
+)
+
+
+def hedges_as_unanswered(target: str) -> bool:
+    """True when a reply to a fully answerable question says the sources lack it.
+
+    Why: a question written from a chunk that starts mid-sentence can be
+    unanswerable in practice. The teacher then says so, correctly, and still
+    cites the gold chunk, so every citation check passes. Kept as an
+    "answerable" target it would teach the student to hedge on answerable
+    questions. Citation lines are ignored: a quote may contain these words.
+    """
+    prose = "\n".join(l for l in target.splitlines() if not l.lstrip().startswith(">"))
+    return bool(_HEDGE_RE.search(prose))
+
+
 def check_example(contract: Contract, ex: Example) -> str | None:
     """Return None when the example passes, else the name of the first failing check."""
     target = (ex.target or "").strip()
@@ -129,6 +150,8 @@ def check_example(contract: Contract, ex: Example) -> str | None:
                 return "quote_too_long"
         if not _golds_cited(contract, ex, cites):
             return "gold_not_cited"
+        if ex.type != "partial" and hedges_as_unanswered(target):
+            return "answerable_abstained"
         if ex.type == "partial":
             ref = ex.reference
             if not ref.get("answers_covered_part", True):
