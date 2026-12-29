@@ -15,6 +15,10 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "@prisma/*"
         update-types: [version-update:semver-major]
+      # TypeScript 7 is not supported by typescript-eslint / eslint-config-next
+      # yet (lint fails). Remove this entry once they support it.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
   # rag-finetune is left out on purpose: its GPU stack (vLLM pins torch) is
   # upgraded by hand as one set at a phase boundary, then smoke-tested.
   - package-ecosystem: github-actions
