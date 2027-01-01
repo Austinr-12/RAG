@@ -8,13 +8,13 @@ The status block is current. Sections 1 to 3 are the record of the 2026-09-16
 scan and keep its findings as written. Section 4 lists the blockers found then
 with the date each was cleared. Sections 5 to 11 are the plan the work follows.
 
-## Status as of 2026-12-28
+## Status as of 2027-01-01
 
 | Phase | State |
 |---|---|
 | 0. Setup and seam | Done 2026-10-13 |
 | 1. Dataset | In progress: corpus collected and re-chunked (2026-12-28), build pipeline implemented and unit-tested, teacher switched to gpt-6-luna, dry run repeated on the new chunks. The full build has not started. |
-| 2. Baseline eval | Not started |
+| 2. Baseline eval | Not started (a first in-app gpt-6-luna baseline on the 12 Aurora questions was measured on 2027-01-01; the frozen baseline on the held-out test set is not started) |
 | 3. Training | Not started (smoke runs only) |
 | 4. Eval and analysis | Not started |
 | 5. Serving and integration | Not started (the provider switch in the app is done and proven against the base model) |
@@ -38,23 +38,59 @@ contract, so the hash did not move. In this file gpt-4o-mini now appears only
 as the label on numbers measured with it and in the 2026-09-16 scan record.
 
 **Phase 0 (done).** The app answers from the local vLLM base model with zero
-UI changes, with embeddings still going to OpenAI. The retrieval gate matches
-its baseline (hybrid hit@5 1.000, MRR 0.944 on the 12-question Aurora
-fixture). In-app generation baseline on the same 12 questions, q1 excluded
-because the system prompt's format example contains its answer (n=11),
-measured 2026-10-13 and re-scored by `scripts/rescore.py`:
+UI changes, with embeddings still going to OpenAI. The retrieval gate matched
+its baseline on 2026-10-13 (hybrid hit@5 1.000, MRR 0.944 on the 12-question
+Aurora fixture, old chunks). In-app generation baseline on the same 12
+questions, q1 excluded because the system prompt's format example contains
+its answer (n=11). The first two rows were measured 2026-10-13 and re-scored
+by `scripts/rescore.py`; the gpt-6-luna row was measured 2027-01-01 with
+`npm run eval:generation`:
 
-| Model | Citation precision, lenient | Citation precision, strict |
-|---|---|---|
-| gpt-4o-mini (hosted default at the time) | 45.5% (5 of 11 citations) | 0% (0 of 11) |
-| Qwen3-4B-Instruct-2507, base, via vLLM | 30% (3 of 10) | 30% (3 of 10) |
+| Model | Measured | Citation precision, lenient | Citation precision, strict |
+|---|---|---|---|
+| gpt-4o-mini (hosted default at the time) | 2026-10-13, old chunks | 45.5% (5 of 11 citations) | 0% (0 of 11) |
+| Qwen3-4B-Instruct-2507, base, via vLLM | 2026-10-13, old chunks | 30% (3 of 10) | 30% (3 of 10) |
+| gpt-6-luna (hosted default, reasoning effort "none") | 2027-01-01, fixed chunks | 54.5% (6 of 11) | 54.5% (6 of 11) |
 
-The sample is small. It is a baseline to beat, not a benchmark. The raw
+The sample is small. These are baselines to beat, not a benchmark. The raw
 replies and the re-score are in `results/phase0/`. The gpt-4o-mini row is a
-historical reference: it cannot be re-measured after 2027-01-14. A gpt-6-luna
-baseline has not been measured yet. The in-app generation eval needs the
-database, and the Supabase project was unreachable on 2026-12-28 (the free
-tier pauses idle projects). It is part of Phase 2.
+historical reference: it cannot be re-measured after 2027-01-14. The
+gpt-6-luna row is not a controlled comparison with the other two, because it
+was measured on chunks from the fixed chunker and they were measured on
+chunks from the old one.
+
+**gpt-6-luna in-app baseline (2027-01-01).** Production answer path on the
+re-uploaded Aurora fixture, contract `00e407e9…`, temperature 0.2, 1024
+output tokens, reasoning effort "none". Raw rows:
+`results/phase0/generation-gpt-6-luna-2027-01-01.jsonl` (12 rows). On all 12
+questions: 12 answered, 12 of 12 replies format-compliant, one citation per
+reply, every citation names the correct document, 6 of 12 citations valid
+(50.0%) under both the strict and the lenient rule (gpt-6-luna does not wrap
+quotes in quotation marks). Median time to first token 315.5 ms, median
+total latency 620 ms (n=12). The 6 invalid citations: 2 verbatim but longer
+than the 200-character limit (q2, q7); 1 both non-verbatim and too long
+(q8); 3 within the limit but not verbatim (q1, q5, q11), where the model
+dropped markdown markers such as a leading `- ` and `**`. With q1 excluded
+(n=11): 6 of 11 valid, 54.5%, strict and lenient. The larger frozen baseline
+on the held-out test set still belongs to Phase 2.
+
+**Retrieval gate on the new chunks (2027-01-01).** The Supabase project was
+restored by the owner on 2026-12-29. The Aurora fixture was deleted and
+re-uploaded through the app's UI on 2027-01-01; its 10 stored chunks are
+identical to what the current `chunkText` produces. `npm run eval`, n=12
+questions, K=5:
+
+| Strategy | hit@5 | MRR | mean top-1 similarity |
+|---|---|---|---|
+| Dense-only, 2027-01-01, fixed chunks | 1.000 | 0.878 | 0.529 |
+| Hybrid RRF, 2027-01-01, fixed chunks | 1.000 | 0.944 | 0.524 |
+| Dense-only, 2026-10-13, old chunks | 0.917 | 0.861 | 0.538 |
+| Hybrid RRF, 2026-10-13, old chunks | 1.000 | 0.944 | 0.531 |
+
+On the new chunks dense-only no longer misses q10 (rank 5; hybrid ranks it
+1), so hybrid's advantage on this fixture is in MRR, not in hit@5. It is a
+regression gate on one 10-chunk document, not a benchmark. The 2026-10-13
+table is archived at `results/phase0/retrieval-eval-results-2026-10-13.md`.
 
 Measured on the RTX 3060 12 GB (2026-10-12): vLLM 0.31 serves the 4B in bf16
 at 10.9 GB with torch.compile and CUDA graphs (FlashInfer sampler off, no
@@ -119,18 +155,22 @@ has an MIT `LICENSE` at its root (Copyright (c) 2026 Austin Ramirez). The
 corpus documents keep their own licenses, listed in
 `data/corpus-manifest.json`, and are not in git.
 
-**Consequences of the re-chunk that are still open.**
+**Consequences of the re-chunk.**
 
-- Documents already stored in a database were chunked by the old code and
-  need re-uploading.
-- The retrieval eval numbers checked into the app
-  (`rag-knowledge-base/eval-results.md`, 2026-10-13), and the Phase 0
-  retrieval gate quoted above, were measured on old-style chunks and have not
-  been re-run.
+- Closed 2027-01-01: the Aurora fixture was re-uploaded and the retrieval
+  eval re-run on its new chunks (`rag-knowledge-base/eval-results.md`; table
+  above).
+- Still open: any other document stored in a database before 2026-12-28 was
+  chunked by the old code and needs re-uploading.
+- Still open: the gpt-4o-mini and base-model generation baselines
+  (2026-10-13, n=11) were measured on old-style chunks and have not been
+  re-run. gpt-4o-mini cannot be re-measured after 2027-01-14.
 
 **Open decisions and open items (owner).**
 
-- **gpt-6-luna baseline.** Not measured. It needs the database; see Phase 2.
+- **gpt-6-luna baseline.** A first in-app baseline was measured on
+  2027-01-01 (6 of 12 citations valid; see above). The frozen baseline on
+  the held-out test set is Phase 2 work.
 - **Build sizing.** With the per-document cap on gold chunks, the default
   `--target 3000 --oversample 1.5` plan can ask for more gold chunks than the
   pool holds. The build warns and records this in its stats. The oversample
@@ -155,10 +195,20 @@ corpus documents keep their own licenses, listed in
   more than one user has chunks. The single-user eval cannot show this. It
   is an app-side item.
 - **Not yet verified.** The chat-panel fix is verified by unit test,
-  typecheck and build, not yet in a browser. The Supabase project was
-  unreachable on 2026-12-28, so nothing that needs the database was run that
-  day. The app is not deployed. The CI workflow exists but has not run on
-  GitHub yet.
+  typecheck and build, and has not yet been exercised in a browser (0
+  conversations in the database on 2027-01-01). The app is not deployed.
+- **Verified since 2026-12-28.** The Supabase project, unreachable on
+  2026-12-28, was restored by the owner on 2026-12-29 and checked on
+  2027-01-01: both connection URLs work, all three migrations are applied,
+  the HNSW and full-text indexes are present, and row-level security is
+  enabled on every table with no policies (Supabase's anon and authenticated
+  API roles can read nothing; they still hold Supabase's default table
+  grants, which RLS blocks). The Hugging Face token and the W&B key in
+  `rag-finetune/.env` were rotated by the owner and verified on 2026-12-29.
+  The CI workflow has run on GitHub and is green on `main` for pushes
+  through `5545eda`. Dependabot's TypeScript 7 pull request failed lint, as
+  expected, and was closed; `.github/dependabot.yml` now ignores TypeScript
+  major versions.
 - **Project reference in history.** The Supabase project ref is masked in
   the current files but remains in earlier pushed commits. It is an
   identifier, not a credential.
@@ -425,12 +475,15 @@ re-chunked corpus.
   - time to first token and total latency at p50 and p95
   - bootstrap 95% intervals on headline metrics
 - Run base zero-shot, base few-shot, and gpt-6-luna, the hosted baseline.
-  Record the table.
+  Record the table. A first in-app gpt-6-luna run on the 12 Aurora questions
+  exists (2027-01-01, 6 of 12 citations valid); it does not replace the
+  frozen baseline on the held-out test set.
 - The gpt-4o-mini numbers of Phase 0 (n=11, 2026-10-13) stay in the table as
   a historical reference, labelled as such. They cannot be re-measured after
   2027-01-14, and they were taken on old-style chunks.
-- Re-upload the Aurora fixture first so the eval runs on chunks from the
-  fixed chunker, and re-run the retrieval gate.
+- Done 2027-01-01: the Aurora fixture was re-uploaded, so the eval runs on
+  chunks from the fixed chunker, and the retrieval gate was re-run (status
+  block).
 
 **Exit:** a frozen "before" table, and judge-versus-human agreement reported.
 

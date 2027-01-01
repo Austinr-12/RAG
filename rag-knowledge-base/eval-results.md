@@ -4,8 +4,8 @@
 
 | Strategy | n | hit@K | MRR | mean top-1 sim |
 | --- | --- | --- | --- | --- |
-| dense-only | 12 | 0.917 | 0.861 | 0.538 |
-| hybrid-rrf | 12 | 1.000 | 0.944 | 0.531 |
+| dense-only | 12 | 1.000 | 0.878 | 0.529 |
+| hybrid-rrf | 12 | 1.000 | 0.944 | 0.524 |
 
 ## Per-question rank of first relevant chunk
 
@@ -20,7 +20,7 @@
 | q7-recycling | How do I recycle my old Aurora device? | #1 | #1 |
 | q8-firmware-trackpad | The trackpad is unresponsive after a firmware update — what should I do? | #1 | #1 |
 | q9-battery-replacement-13 | How much does it cost to replace the battery on the 13 inch model? | #1 | #1 |
-| q10-auroracare-plus | What is AuroraCare+ and how much does it cost? | miss | #1 |
+| q10-auroracare-plus | What is AuroraCare+ and how much does it cost? | #5 | #1 |
 | q11-care-centers | How many Aurora Care Centers are there worldwide? | #1 | #1 |
 | q12-encryption-setup | Is full-disk encryption required? | #3 | #3 |
 

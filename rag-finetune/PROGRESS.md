@@ -713,8 +713,9 @@ and two dry runs below.
   has spaces after `=`, and because of that the shell echoed the Hugging
   Face token and the W&B key into that session's transcript. They did not
   reach git or any file. Action:
-  rotate both tokens. Rule: never `source` this `.env`; load it with
-  python-dotenv, as the scripts do.
+  rotate both tokens. Done: the owner rotated both and they were verified on
+  2026-12-29 (see the 2027-01-01 entry). Rule: never `source` this `.env`;
+  load it with python-dotenv, as the scripts do.
 - **Not done, still true:**
   - No gpt-6-luna baseline. The in-app generation eval needs the database,
     and the Supabase project was unreachable on 2026-12-28 (the free tier
@@ -733,3 +734,103 @@ and two dry runs below.
   and `scripts/push_dataset.py`; push to the Hub. In Phase 2, measure the
   gpt-6-luna baseline once the database is reachable and the Aurora fixture
   has been re-uploaded.
+
+### 2027-01-01 — database restored, fixture re-uploaded, evals re-run, first gpt-6-luna baseline
+
+Covers 2026-12-29 to 2027-01-01. Commits `5545eda` (Dependabot: hold
+TypeScript at 5.x), `c409246` (keys replaced, setup for the browser test)
+and `9900822` (upload zone). Paid API calls were made on 2027-01-01: the
+retrieval eval and the generation eval below.
+
+- **2026-12-29, tokens rotated (owner).** The Hugging Face token and the W&B
+  key in `rag-finetune/.env` were rotated by the owner and verified the same
+  day. This closes the action from the 2026-12-28 incident note. No secret
+  value is recorded here.
+- **2026-12-29, Supabase project restored (owner).** Checked afterwards:
+  both connection URLs (`DATABASE_URL` and `DIRECT_URL`) work; all three
+  migrations are applied; the HNSW and full-text indexes are present;
+  row-level security is enabled on every table with no policies, so
+  Supabase's anon and authenticated API roles can read nothing. Those roles
+  still hold Supabase's default table grants, which RLS blocks.
+- **CI has run on GitHub.** The workflow is green on `main` for pushes
+  through `5545eda`. Dependabot's TypeScript 7 pull request failed lint, as
+  expected, and was closed. `.github/dependabot.yml` now ignores TypeScript
+  major versions.
+- **Aurora fixture re-uploaded (2027-01-01).**
+  `rag-knowledge-base/test-fixtures/aurora-notebook-handbook.md` was deleted
+  and uploaded again through the app's UI. The stored chunks now come from
+  the fixed chunker: 10 chunks, all 10 identical to what the current
+  `chunkText` produces. This closes, for the fixture, the re-upload
+  consequence noted on 2026-12-28. Any other document stored before
+  2026-12-28 still needs re-uploading.
+- **Retrieval eval re-run on the new chunks** (`npm run eval`, n=12
+  questions, K=5, one 10-chunk document;
+  `rag-knowledge-base/eval-results.md` regenerated):
+
+  | Strategy | Chunks | hit@5 | MRR | mean top-1 similarity |
+  |---|---|---|---|---|
+  | Dense-only | fixed, 2027-01-01 | 1.000 | 0.878 | 0.529 |
+  | Hybrid RRF | fixed, 2027-01-01 | 1.000 | 0.944 | 0.524 |
+  | Dense-only | old, 2026-10-13 | 0.917 | 0.861 | 0.538 |
+  | Hybrid RRF | old, 2026-10-13 | 1.000 | 0.944 | 0.531 |
+
+  On the new chunks dense-only no longer misses q10: it is at rank 5, and
+  hybrid puts it at rank 1. q12 is at rank 3 under both. Hybrid's advantage
+  on this fixture is therefore in MRR (0.944 against 0.878), not in hit@5.
+  The statement "hybrid recovers the one dense-only miss" was true on the
+  old chunks only. It remains a regression gate, not a benchmark. The
+  2026-10-13 table is archived at
+  `results/phase0/retrieval-eval-results-2026-10-13.md`.
+- **First gpt-6-luna generation baseline** (`npm run eval:generation`, the
+  production answer path, on the new chunks; contract sha256 `00e407e9…`,
+  temperature 0.2, 1024 output tokens, reasoning effort "none"). Raw rows:
+  `results/phase0/generation-gpt-6-luna-2027-01-01.jsonl` (12 rows).
+
+  | gpt-6-luna, 2027-01-01 | All questions (n=12) | q1 excluded (n=11) |
+  |---|---|---|
+  | Answered | 12 of 12 | 11 of 11 |
+  | Format-compliant replies | 12 of 12 (100%) | 11 of 11 (100%) |
+  | Citations per reply | 1 | 1 |
+  | Citations naming the correct document | 12 of 12 | 11 of 11 |
+  | Citation precision, strict | 6 of 12 (50.0%) | 6 of 11 (54.5%) |
+  | Citation precision, lenient | 6 of 12 (50.0%) | 6 of 11 (54.5%) |
+  | Replies with ≥1 valid citation | 6 of 12 (50.0%) | 6 of 11 (54.5%) |
+  | Median time to first token | 315.5 ms | 278 ms |
+  | Median total latency | 620 ms | 602 ms |
+
+  Strict and lenient agree because gpt-6-luna does not wrap quotes in
+  quotation marks. The 6 invalid citations:
+  - 2 verbatim but longer than the 200-character limit: q2 (246
+    characters), q7 (323).
+  - 1 both non-verbatim and too long: q8 (307 characters).
+  - 3 within the limit but not verbatim: q1, q5, q11. The model drops
+    markdown markers from the source text, such as the leading `- ` and
+    `**`.
+
+  Next to the gpt-4o-mini row of 2026-10-13 (45.5% lenient, 0% strict,
+  n=11) this is not a controlled comparison: the two were measured on
+  different chunk versions (old against fixed chunker), and n is tiny.
+  gpt-4o-mini cannot be re-measured after OpenAI's shutdown on 2027-01-14.
+  The larger frozen baseline on the held-out test set still belongs to
+  Phase 2.
+- **Upload zone fixed** (commit `9900822`, 2027-01-01). A drag that carries
+  no file (for example a file dragged out of the VS Code file list, which
+  gives the browser a path and not a file), a folder, or an unsupported type
+  used to do nothing, silently. Each now shows a message. A file released
+  outside the zone no longer makes the browser navigate away. The whole zone
+  is clickable and keyboard accessible. The logic is in
+  `rag-knowledge-base/src/components/documents/dropFile.ts`, with tests. The
+  owner confirmed in a browser on 2027-01-01 that a drag from File Explorer
+  uploads, and that the earlier failure was a drag from VS Code.
+- **Checks:** `npm test` in `rag-knowledge-base` on Node 26.15.1: 179 passed
+  in 18 files (was 170 in 17). Pipeline tests unchanged at 83.
+- **Not done, still true:**
+  - The chat-panel fix has not yet been exercised in a browser (0
+    conversations in the database). The app is not deployed.
+  - The gpt-4o-mini and base-model baselines (2026-10-13, n=11) were
+    measured on old-style chunks and have not been re-run.
+  - The 2026-12-28 dry run has not been read by hand; the full build has
+    not been run.
+- Next: test the chat panel in a browser; read the dry run by hand; set
+  `--target` and `--oversample`; run the full `--target 3000` build; write
+  the dataset card and `scripts/push_dataset.py`; push to the Hub.

@@ -7,11 +7,13 @@ chunks. This half distills that grounded-answer behaviour from a hosted model
 into a self-hosted 4B model (Qwen3-4B-Instruct-2507) with QLoRA, on a filtered
 synthetic dataset, so the app can answer from a model served on one 12 GB GPU.
 
-**Status as of 2026-12-28:** Phase 0 (setup and integration seam) is done.
+**Status as of 2027-01-01:** Phase 0 (setup and integration seam) is done.
 Phase 1 (dataset) is in progress: the corpus was re-chunked with the fixed
 chunker, the teacher is now gpt-6-luna, and a dry run of 113 candidates kept
 102. The full build has not been run. No model has been fine-tuned yet, and
-no dataset has been published. Details are in [Status](#status).
+no dataset has been published. A first in-app gpt-6-luna baseline was
+measured on 2027-01-01 (6 of 12 citations valid). Details are in
+[Status](#status).
 
 ## How it connects to the app
 
@@ -98,35 +100,58 @@ model that answers it.
 | 5. Serving and integration | Not started |
 | 6. Packaging | Not started |
 
-### Phase 0 baseline (historical, gpt-4o-mini)
+### In-app baselines on the Aurora fixture
 
 The app's production answer path (real hybrid retrieval, real prompt) was run
-on the 12 questions of the Aurora test handbook, once per model, on
-2026-10-13. Question 1 is excluded because the system prompt's format example
-contains its answer, which leaves **n=11**. Scored under contract `00e407e9…`.
+on the 12 questions of the Aurora test handbook: on 2026-10-13 for
+gpt-4o-mini and the base model, and on 2027-01-01 for gpt-6-luna. Question 1
+is excluded because the system prompt's format example contains its answer,
+which leaves **n=11**. Scored under contract `00e407e9…`.
 
-| Metric (n=11) | gpt-4o-mini | Qwen3-4B-Instruct-2507, base |
-|---|---|---|
-| Citation precision, lenient | 45.5% (5 of 11 citations) | 30.0% (3 of 10 citations) |
-| Citation precision, strict | 0.0% | 30.0% |
-| Replies with at least one valid citation | 45.5% | 27.3% |
-| Format-compliant replies | 100% | 100% |
-| Median time to first token | 773 ms | 347 ms |
+| Metric (n=11) | gpt-4o-mini (2026-10-13, old chunks) | Qwen3-4B-Instruct-2507, base (2026-10-13, old chunks) | gpt-6-luna (2027-01-01, fixed chunks) |
+|---|---|---|---|
+| Citation precision, lenient | 45.5% (5 of 11 citations) | 30.0% (3 of 10 citations) | 54.5% (6 of 11 citations) |
+| Citation precision, strict | 0.0% | 30.0% | 54.5% (6 of 11 citations) |
+| Replies with at least one valid citation | 45.5% | 27.3% | 54.5% (6 of 11 replies) |
+| Format-compliant replies | 100% | 100% | 100% (11 of 11) |
+| Median time to first token | 773 ms | 347 ms | 278 ms |
 
-The gpt-4o-mini column is a historical reference. That model was the hosted
-default when the table was measured and cannot be measured again after
-2027-01-14. A gpt-6-luna baseline has **not** been measured: the in-app
-generation eval needs the database, and the Supabase project was unreachable
-on 2026-12-28 (the free tier pauses idle projects). It belongs to Phase 2.
+The gpt-6-luna column is not a controlled comparison with the other two. It
+was measured on the chunks the fixed chunker produces (the fixture was
+re-uploaded on 2027-01-01), the other columns on chunks from the old
+chunker, and n=11 is tiny. The gpt-4o-mini column is a historical reference:
+that model was the hosted default when it was measured and cannot be
+measured again after OpenAI shuts it down on 2027-01-14.
 
-The sample is small, so this is a baseline to beat and not a benchmark.
+gpt-6-luna on all 12 questions (q1 included; `npm run eval:generation`,
+temperature 0.2, 1024 output tokens, reasoning effort "none"):
+
+- 12 of 12 answered, 12 of 12 replies format-compliant, exactly one citation
+  per reply, and every citation names the correct document.
+- 6 of 12 citations valid (50.0%), the same under the strict and the lenient
+  rule, because gpt-6-luna does not wrap its quotes in quotation marks.
+- The 6 invalid citations: 2 are verbatim but longer than the 200-character
+  limit (q2, q7); 1 is both non-verbatim and too long (q8); 3 are within the
+  limit but not verbatim (q1, q5, q11), where the model dropped markdown
+  markers such as a leading `- ` and `**` from the source text.
+- Median time to first token 315.5 ms, median total latency 620 ms (n=12).
+
+Raw rows:
+[`results/phase0/generation-gpt-6-luna-2027-01-01.jsonl`](./results/phase0/generation-gpt-6-luna-2027-01-01.jsonl).
+The larger frozen baseline on the held-out test set still belongs to
+Phase 2.
+
+The sample is small, so these are baselines to beat and not a benchmark.
 gpt-4o-mini wraps every quote in quotation marks, which fails the strict rule;
 its remaining misses are wrong document names and light paraphrases. The base
-4B model copies text verbatim but often cites the wrong document name. Both
-failure modes are training targets. The latency row compares a hosted API
-with a local RTX 3060 and is not a like-for-like measurement.
+4B model copies text verbatim but often cites the wrong document name.
+gpt-6-luna names the right document but quotes too much or strips markdown
+markers. All of these failure modes are training targets. The latency row
+compares a hosted API with a local RTX 3060 and is not a like-for-like
+measurement.
 
-Sources: [`results/phase0/`](./results/phase0), re-scored into
+Sources: [`results/phase0/`](./results/phase0); the 2026-10-13 records are
+re-scored into
 [`rescore-lenient-contract.json`](./results/phase0/rescore-lenient-contract.json).
 The files in [`results/smoke/`](./results/smoke) are the 2026-10-12 smoke
 records, written under the earlier contract hash `943f4e1c…`.
@@ -226,14 +251,24 @@ The teacher question, the re-chunk and the licence were settled on 2026-12-28
 and are no longer open. What remains, also recorded in the
 [`PLAN.md`](./PLAN.md) status block:
 
-- No gpt-6-luna baseline exists yet (see the Phase 0 baseline above). It is
-  measured in Phase 2.
-- The retrieval eval numbers checked into the app
-  (`rag-knowledge-base/eval-results.md`, 2026-10-13) were measured on
-  old-style chunks and have not been re-run. Documents already stored in a
-  database were chunked by the old code and need re-uploading.
-- Nothing that needs the database was run on 2026-12-28, because the Supabase
-  project was unreachable.
+- The gpt-6-luna baseline so far is the 12-question in-app run of 2027-01-01
+  (see the baselines above). The larger frozen baseline on the held-out test
+  set is measured in Phase 2.
+- The Supabase project, unreachable on 2026-12-28, was restored by the owner
+  on 2026-12-29. The Aurora fixture was re-uploaded on 2027-01-01 and the
+  retrieval eval re-run on its 10 new chunks
+  (`rag-knowledge-base/eval-results.md`, n=12): dense-only hit@5 1.000, MRR
+  0.878; hybrid hit@5 1.000, MRR 0.944. The 2026-10-13 table, measured on
+  old-style chunks (dense-only 0.917 / 0.861, hybrid 1.000 / 0.944), is
+  archived at
+  [`results/phase0/retrieval-eval-results-2026-10-13.md`](./results/phase0/retrieval-eval-results-2026-10-13.md).
+  Any other document stored in a database before 2026-12-28 was chunked by
+  the old code and needs re-uploading.
+- The gpt-4o-mini and base-model baselines (2026-10-13, n=11) were measured
+  on old-style chunks and have not been re-run.
+- The app's chat-panel fix of 2026-12-28 has not yet been exercised in a
+  browser (0 conversations in the database on 2027-01-01). The app is not
+  deployed.
 - The base model stays Qwen3-4B-Instruct-2507 (text-only, non-thinking, and
   the model measured on this GPU). Qwen3.5-4B is re-checked at the start of
   Phase 3.
@@ -316,8 +351,8 @@ file, so it needs the whole repository checked out.
 The repository's CI workflow
 ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs this suite
 with `pytest`, `openai` and `python-dotenv` installed, next to the app's
-lint, typecheck and unit tests on Node 26. The workflow has not run on GitHub
-yet.
+lint, typecheck and unit tests on Node 26. The workflow has run on GitHub and
+is green on `main` for pushes through commit `5545eda`.
 
 ## License
 
