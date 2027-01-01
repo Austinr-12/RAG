@@ -13,8 +13,8 @@ with the date each was cleared. Sections 5 to 11 are the plan the work follows.
 | Phase | State |
 |---|---|
 | 0. Setup and seam | Done 2026-10-13 |
-| 1. Dataset | In progress: corpus collected and re-chunked (2026-12-28), build pipeline implemented and unit-tested, teacher switched to gpt-6-luna, dry run repeated on the new chunks. The full build has not started. |
-| 2. Baseline eval | Not started (a first in-app gpt-6-luna baseline on the 12 Aurora questions was measured on 2027-01-01; the frozen baseline on the held-out test set is not started) |
+| 1. Dataset | Done except the Hub push: full build on 2027-01-01 with gpt-6-luna, 3,963 candidates, 3,527 kept (89.0%), train 2,881 / validation 166 / test 480. The dataset card is written. The push to the Hugging Face Hub waits for the owner's go-ahead. |
+| 2. Baseline eval | Not started (a first in-app gpt-6-luna baseline on the 12 Aurora questions was measured on 2027-01-01; the frozen baseline on the 480-example held-out test set is next and not started) |
 | 3. Training | Not started (smoke runs only) |
 | 4. Eval and analysis | Not started |
 | 5. Serving and integration | Not started (the provider switch in the app is done and proven against the base model) |
@@ -101,7 +101,7 @@ epoch is about 25 min on the 1.7B. `results/smoke/` holds the 2026-10-12
 smoke records; they were written under the earlier contract hash `943f4e1c…`
 (before the lenient quote rule) and are kept as recorded.
 
-**Phase 1 (in progress).**
+**Phase 1 (done except the Hub push).**
 
 - Corpus collected 2026-10-13: 101 public documents (45 PDFs) in 16
   libraries, 104 files after splitting over-long texts.
@@ -112,12 +112,17 @@ smoke records; they were written under the earlier contract hash `943f4e1c…`
   pdf-parse page-marker lines are removed. The corpus was re-exported with
   that code: 12,645 chunks (was 12,735), 0 chunks with a page marker (was
   2,412), 0 starting mid-word (was 7,798); 100 of 104 files pass the quality
-  heuristics. Report in `results/phase1/corpus-report.md`. Chunk size and
-  overlap are unchanged, so the contract hash is unchanged.
+  heuristics. Chunk size and overlap are unchanged, so the contract hash is
+  unchanged.
+- Re-exported again 2027-01-01, after Project Gutenberg's header and licence
+  were stripped from the 12 Gutenberg documents (see the read of the dry run
+  below): 12,332 chunks, still 101 documents, 104 files and 16 libraries;
+  100 of 104 files pass the quality heuristics. This is the export the full
+  build used. Report in `results/phase1/corpus-report.md`.
 - Build pipeline implemented: retrieval simulation, teacher generation with
   an on-disk cache, repair of near-miss citations, the filter chain, the
-  split by library and the orchestrating script. Unit tests: 83 pytest tests
-  on 2026-12-28.
+  split by library and the orchestrating script. Unit tests: 92 pytest tests
+  on 2027-01-01 (83 on 2026-12-28).
 - The three fixes queued after the first dry run are done (2026-11-06):
   near-miss repair in `ragft/filters.py`, the two-part question prompt for
   two-gold examples, and the thread pool in `scripts/build_dataset.py`.
@@ -125,7 +130,7 @@ smoke records; they were written under the earlier contract hash `943f4e1c…`
   and the sampling settings actually sent; the gold pool is shuffled so every
   library is sampled; a new filter, `answerable_abstained`, rejects a fully
   answerable target that hedges.
-- Dry run 2026-12-28, teacher gpt-6-luna, new chunks: 102 of 113 candidates
+- Dry run 2026-12-28, teacher gpt-6-luna, 12,645-chunk export: 102 of 113 candidates
   kept (90.3%), all 16 libraries represented, 192 fresh teacher calls and 43
   cache hits (gpt-6-luna answers from a run minutes earlier, none from
   gpt-4o-mini), 46 s. Rejected: `gold_not_cited` 6, and one each of
@@ -139,14 +144,75 @@ smoke records; they were written under the earlier contract hash `943f4e1c…`
 - Earlier dry runs, gpt-4o-mini as teacher on the old chunks, kept as
   history: 9 of 30 candidates kept on 2026-10-23; 90 of 101 kept (89.1%) on
   2026-11-06. They are not comparable with the 2026-12-28 run.
+- The 2026-12-28 dry run was read in full on 2027-01-01 (all 113
+  candidates). Faults found in kept examples: (a) Project Gutenberg's header
+  and licence text, identical in every Gutenberg file (18 KB, 83% of the
+  Bill of Rights file), was used as gold text, and because the same passage
+  sat under several document names one kept example cited the wrong
+  document; (b) quotes shortened to the 200-character limit began or ended
+  mid-sentence; (c) some questions referred to "the passage"; (d) targets
+  had trailing spaces; (e) one answer's prose stated CFR paragraph letters
+  that its quote did not.
+- Fixes of 2027-01-01 (commit `dea51ee`): `strip_gutenberg` in
+  `scripts/fetch_corpus.py` keeps only the text between the START and END
+  markers and fails loudly when they are missing; a gold chunk must be cited
+  under the gold document's name; new checks `question_refers_to_passage`
+  and `number_not_in_sources` (a number in the answer prose must appear in
+  the sources, the question or the history); trailing whitespace is
+  stripped; `shorten_quote` prefers whole-sentence windows, then clause
+  edges; the question prompt explains why not to write "the passage";
+  `TYPE_BOOST` in `scripts/build_dataset.py` oversamples per type (partial
+  1.3, two-gold 1.2, multi-turn 1.4).
+- Validation dry run after the fixes (2027-01-01, gpt-6-luna, 12,332
+  chunks): 269 of 327 candidates kept (82.3%).
 - All dry-run files are local and untracked.
+
+**Full build (2027-01-01).** Command:
+`python scripts/build_dataset.py --target 3000 --oversample 1.25 --workers 6`.
+Teacher gpt-6-luna, seed 20261023, contract sha256
+`00e407e90e90cac386c799ff360373dd7b820f3d4dfeee093ebad79d6b12ce19`. Source of
+every number here: `results/phase1/dataset-stats.json` and
+`results/phase1/dataset-card.md`, both tracked.
+
+- 3,963 candidates, 3,527 kept (89.0%). 8,256 teacher calls plus 410 cache
+  hits, 1,220 s, 6 workers. Gold pool 3,494 chunks, not exhausted.
+- Split by library with no library in two splits:
+
+  | Split | Examples | Libraries |
+  |---|---|---|
+  | train | 2,881 | 13 |
+  | validation | 166 | `rust-book` |
+  | test | 480 | `health-guides`, `wikipedia-technology` |
+
+- Kept mix against the plan in section 7 (n=3,527):
+
+  | Type | Kept | Share | Planned share |
+  |---|---|---|---|
+  | single | 2,032 | 57.6% | 60% |
+  | two_gold | 393 | 11.1% | 10% |
+  | negative | 671 | 19.0% | 18% |
+  | partial | 165 | 4.7% | 5% |
+  | multi-turn (answerable 151, empty sources 63, uncovered 52) | 266 | 7.5% | 7% |
+
+- Rejections (436 of 3,963): `gold_not_cited` 205, `near_duplicate_question`
+  51, `quote_not_verbatim` 49, `partial_covered_part_missing` 49,
+  `question_refers_to_passage` 42, `partial_uncovered_not_acknowledged` 14,
+  `number_not_in_sources` 13, `answerable_abstained` 11, `no_citation` 2.
+- After the build all 3,527 examples were re-verified independently of the
+  build script: every citation is valid under the contract checker, no
+  refusal carries a citation, no example id repeats, and no library is in
+  two splits.
+- The data files stay in `data/generated/` (gitignored). Nothing is on the
+  Hub.
 
 Remaining for the Phase 1 exit:
 
-1. Read the 2026-12-28 dry run by hand.
-2. Run the full build (`scripts/build_dataset.py --target 3000`).
-3. Write the dataset card. It does not exist yet.
-4. Push to the Hub. `scripts/push_dataset.py` is not written yet.
+1. Push to the Hub. It waits for the owner's go-ahead. The dataset card is
+   written (`results/phase1/dataset-card.md`); `scripts/push_dataset.py` is
+   not written yet.
+
+Next after that is Phase 2: the frozen baseline on the 480-example test set,
+with the judge validated on hand labels.
 
 **Resolved on 2026-12-28 (owner decisions, now in the code).** The teacher
 and default answer model moved to gpt-6-luna; the chunker and PDF extraction
@@ -171,12 +237,11 @@ corpus documents keep their own licenses, listed in
 - **gpt-6-luna baseline.** A first in-app baseline was measured on
   2027-01-01 (6 of 12 citations valid; see above). The frozen baseline on
   the held-out test set is Phase 2 work.
-- **Build sizing.** With the per-document cap on gold chunks, the default
-  `--target 3000 --oversample 1.5` plan can ask for more gold chunks than the
-  pool holds. The build warns and records this in its stats. The oversample
-  default was chosen when the kept rate was far lower than the 90.3% of the
-  latest dry run (102 of 113). Both values are to be set before the full
-  build.
+- **Hub push.** The dataset is built and its card is written. The push has
+  not been made and waits for the owner's go-ahead.
+- **Build sizing (closed 2027-01-01).** The full build ran with
+  `--target 3000 --oversample 1.25` plus the per-type `TYPE_BOOST`. The gold
+  pool (3,494 chunks) was not exhausted, and 3,527 examples were kept.
 - **Base model.** Qwen3.5-4B is supported by stable vLLM and transformers
   releases, so the reason recorded on 2026-10-11 for rejecting it (support
   only on `main`) no longer holds. The decision to stay on
@@ -194,9 +259,19 @@ corpus documents keep their own licenses, listed in
   after an approximate HNSW scan, which can return too few candidates once
   more than one user has chunks. The single-user eval cannot show this. It
   is an app-side item.
-- **Not yet verified.** The chat-panel fix is verified by unit test,
-  typecheck and build, and has not yet been exercised in a browser (0
-  conversations in the database on 2027-01-01). The app is not deployed.
+- **Chat-panel fix (closed 2027-01-01).** The owner confirmed it in a
+  browser: the Aurora fixture was re-uploaded, questions got cited answers,
+  and the conversation persisted. The app is still not deployed.
+- **App auth (changed 2027-01-01, commit `91acf1e`).** Clerk deprecated
+  `createRouteMatcher`. `rag-knowledge-base/src/proxy.ts` now only attaches
+  the session (a plain `clerkMiddleware()`); each dashboard page calls
+  `auth.protect()` and each API route calls `requireUser()`. Verified on a
+  production build as a signed-out visitor: the dashboard pages redirect to
+  sign-in and all five API routes return a 401 JSON body. App tests are
+  still 179 in 18 files; build, lint and typecheck pass (2027-01-01).
+- **Supabase table grants.** The anon and authenticated roles keep
+  Supabase's default table grants, which row-level security blocks.
+  Revoking them is an option that has not been decided.
 - **Verified since 2026-12-28.** The Supabase project, unreachable on
   2026-12-28, was restored by the owner on 2026-12-29 and checked on
   2027-01-01: both connection URLs work, all three migrations are applied,
@@ -442,10 +517,10 @@ Modules, all reading the contract rather than re-typing it:
 | `ragft/retrieval_sim.py` | stdlib BM25 per library; answerable context = gold chunk(s) + plausible same-library chunks, gold position shuffled; hard negative = top-k with the gold chunk and its overlapping neighbors removed; about 10% short contexts; about 30% title-style document names |
 | `ragft/teacher.py` | question generation from a gold chunk, then answer generation through `build_messages` with the production system prompt; a second call confirms each negative; every call is cached on disk under a key that covers the model and the settings sent |
 | `ragft/client.py` | one chat-completions path for vLLM and OpenAI; shapes the request per endpoint (`max_tokens` for vLLM; `max_completion_tokens` and `reasoning_effort` for gpt-6-luna) |
-| `ragft/filters.py` | repair of near-miss citations (exact document name, exact source span), then the filter chain with a counter per filter, written to the stats file; includes `answerable_abstained` since 2026-12-28 |
+| `ragft/filters.py` | repair of near-miss citations (exact document name, exact source span), then the filter chain with a counter per filter, written to the stats file; includes `answerable_abstained` since 2026-12-28, and since 2027-01-01 `question_refers_to_passage`, `number_not_in_sources` and the rule that a gold chunk is cited under the gold document's name |
 | `ragft/split.py` | split by library; writes train/val/test JSONL |
 | `scripts/build_dataset.py` | orchestrates sampling, generation, repair, filtering, splitting and stats for the five example types in the mix above (multi-turn has three variants) |
-| Dataset card | not written yet |
+| Dataset card | `results/phase1/dataset-card.md`, written 2027-01-01 |
 | `scripts/push_dataset.py` (Hub upload) | not written yet |
 
 Budget: under $10 of OpenAI usage for about 4,500 generated candidates. That
@@ -456,7 +531,9 @@ Order of work: corpus + retrieval simulation with tests (no API), then
 teacher dry runs read by hand, then the full build. Dry runs so far: 30
 candidates (2026-10-23) and about 100 candidates (2026-11-06) with
 gpt-4o-mini, and 113 candidates (2026-12-28) with gpt-6-luna on the
-re-chunked corpus.
+re-chunked corpus. The 113-candidate run was read in full on 2027-01-01; a
+327-candidate dry run followed the fixes, and the full build ran the same
+day (3,963 candidates, 3,527 kept; status block at the top).
 
 ### Phase 2: baseline eval (4 to 5 days)
 
@@ -601,8 +678,8 @@ About 6 to 7 weeks of part-time work in total, by the per-phase durations in
 section 7. That is roughly 4 days more than the original plan, spent on the
 seam, the multi-turn data and the judge validation. No calendar date is
 attached: work started on 2026-09-17, is done in part-time sessions with gaps
-between them, and stood in Phase 1 on 2026-12-28. The status block at the top
-records where each phase stands.
+between them, and on 2027-01-01 had finished Phase 1 except the Hub push.
+The status block at the top records where each phase stands.
 
 ## 11. What the resume bullets can honestly say
 

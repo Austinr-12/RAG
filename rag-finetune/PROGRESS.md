@@ -834,3 +834,151 @@ retrieval eval and the generation eval below.
 - Next: test the chat panel in a browser; read the dry run by hand; set
   `--target` and `--oversample`; run the full `--target 3000` build; write
   the dataset card and `scripts/push_dataset.py`; push to the Hub.
+
+### 2027-01-01 (later) — dry run read in full, pipeline fixes, full build: 3,527 examples
+
+Commits `dea51ee` (dataset pipeline fixes), `91acf1e` (app auth) and
+`3daa0f6` (dataset stats and card). Paid API calls were made: the validation
+dry run and the full build below. Nothing was pushed to the Hugging Face
+Hub.
+
+- **Chat-panel fix confirmed in a browser (owner, 2027-01-01).** With the
+  Aurora fixture re-uploaded, the owner asked questions in the chat panel,
+  got cited answers, and the conversation persisted. This closes the "not
+  yet exercised in a browser" item of the entry above; the "0 conversations"
+  remark there no longer holds. The app is still not deployed.
+- **The 2026-12-28 dry run was read in full** (all 113 candidates). Faults
+  found in examples the filters had kept:
+  1. Project Gutenberg's header and licence text was used as gold text. It
+     is identical in every Gutenberg file (18 KB, 83% of the Bill of Rights
+     file). Because the same passage sat under several document names, one
+     kept example cited the wrong document.
+  2. Quotes shortened to the 200-character limit began or ended
+     mid-sentence.
+  3. Some questions referred to "the passage".
+  4. Targets had trailing spaces.
+  5. One answer's prose stated CFR paragraph letters that its quote did not
+     contain.
+- **Fixes** (commit `dea51ee`):
+  - `scripts/fetch_corpus.py`: `strip_gutenberg` keeps only the text between
+    Project Gutenberg's START and END marker lines and raises an error when
+    a marker is missing, so a changed file format fails loudly. It is
+    applied to every entry fetched from gutenberg.org.
+  - `ragft/filters.py`: a gold chunk counts as cited only when a valid
+    citation names the gold document (before, a verbatim quote of the gold
+    text under any document name passed). New check
+    `question_refers_to_passage` ("the passage", "this excerpt", "according
+    to the text" and similar). New check `number_not_in_sources`: every
+    number in the answer prose must appear in the sources, the question or
+    the history; list markers and citation lines are ignored. Trailing
+    whitespace is stripped from every target line. `shorten_quote` now
+    scores each window on its edges as well as on the hint words it keeps:
+    whole-sentence windows first, then clause edges.
+  - `ragft/teacher.py`: both question prompts explain that the user uploaded
+    whole documents and never sees passages, and ask for the subject to be
+    named instead of "the passage".
+  - `scripts/build_dataset.py`: `TYPE_BOOST` plans extra candidates per type
+    on top of `--oversample` (partial 1.3, two-gold 1.2, multi-turn 1.4), so
+    the kept mix lands nearer the plan.
+- **Corpus re-exported.** The 12 Gutenberg documents were fetched again and
+  the corpus re-exported: 12,332 chunks (was 12,645), still 101 documents,
+  104 files and 16 libraries. `results/phase1/corpus-report.md` regenerated:
+  100 of 104 files pass every heuristic.
+- **Validation dry run after the fixes** (stats written 14:20; teacher
+  gpt-6-luna, 12,332 chunks, 5 workers): **269 of 327 candidates kept
+  (82.3%)**, all 16 libraries represented among the kept, 660 teacher calls
+  and 26 cache hits, 123 s.
+  - Rejected (58): `gold_not_cited` 26, `quote_not_verbatim` 10,
+    `question_refers_to_passage` 8, `partial_covered_part_missing` 5,
+    `near_duplicate_question` 5, `answerable_abstained` 2,
+    `partial_uncovered_not_acknowledged` 2.
+  - Kept by type (n=269): single 152, negative 54, two-gold 27, partial 13,
+    multi-turn 23 (12 answerable, 6 uncovered, 5 empty-sources).
+  - The stats and review files are local and untracked.
+- **Full build** (stats written 14:41):
+  `python scripts/build_dataset.py --target 3000 --oversample 1.25 --workers 6`,
+  teacher gpt-6-luna, seed 20261023, contract sha256
+  `00e407e90e90cac386c799ff360373dd7b820f3d4dfeee093ebad79d6b12ce19`.
+  Numbers from `results/phase1/dataset-stats.json` (tracked).
+  - **3,963 candidates, 3,527 kept (89.0%).** 8,256 teacher calls plus 410
+    cache hits, 1,220 s. Candidates planned: single 2,250, two-gold 450,
+    negative 675, partial 244, multi-turn 368. Gold pool 3,494 chunks, not
+    exhausted.
+  - Split by library, no library in two splits:
+
+    | Split | Examples | Libraries |
+    |---|---|---|
+    | train | 2,881 | 13 |
+    | validation | 166 | `rust-book` |
+    | test | 480 | `health-guides`, `wikipedia-technology` |
+
+  - Kept by type (n=3,527):
+
+    | Type | Kept | Share |
+    |---|---|---|
+    | single | 2,032 | 57.6% |
+    | negative | 671 | 19.0% |
+    | two_gold | 393 | 11.1% |
+    | partial | 165 | 4.7% |
+    | multiturn_answerable | 151 | 4.3% |
+    | multiturn_empty | 63 | 1.8% |
+    | multiturn_uncovered | 52 | 1.5% |
+
+    Multi-turn in total: 266 (7.5%).
+  - Rejected by the filter chain (436 of 3,963):
+
+    | Check | Count | Share of candidates |
+    |---|---|---|
+    | `gold_not_cited` | 205 | 5.2% |
+    | `near_duplicate_question` | 51 | 1.3% |
+    | `quote_not_verbatim` | 49 | 1.2% |
+    | `partial_covered_part_missing` | 49 | 1.2% |
+    | `question_refers_to_passage` | 42 | 1.1% |
+    | `partial_uncovered_not_acknowledged` | 14 | 0.4% |
+    | `number_not_in_sources` | 13 | 0.3% |
+    | `answerable_abstained` | 11 | 0.3% |
+    | `no_citation` | 2 | 0.1% |
+
+  - Side rejections before the filter chain: `negative_still_answerable`
+    338, `question_span_not_in_passage` 130, `two_gold_span_not_in_passage`
+    24.
+  - Repairs: 1,736 candidates had at least one repair and 1,503 of them were
+    kept. By kind, per citation: `quote_unwrapped` 1,361, `quote_shortened`
+    513, `quote_fuzzy` 189, `quote_trimmed` 73, `quote_normalized` 35,
+    `quote_segment` 11, `document_name_partial` 2.
+  - Name styles (n=3,527): 2,462 filename, 1,065 title. Short contexts: 279.
+  - Kept per library: between 96 (`copyright-office`) and 341
+    (`wikipedia-history`).
+- **Verification after the build.** All 3,527 examples were re-checked
+  independently of the build script: every citation is valid under the
+  contract checker, no refusal carries a citation, no example id repeats,
+  and no library appears in two splits.
+- **Dataset card written:** `results/phase1/dataset-card.md` (tracked),
+  licence CC BY-SA 4.0. It records the limitations: synthetic, one teacher,
+  answer prose checked by people only in the fully read 113-candidate dry
+  run and in samples of later runs. The data files (`train.jsonl`,
+  `validation.jsonl`, `test.jsonl`) stay in `data/generated/`, which is
+  gitignored. The split stats record file names, not absolute paths.
+- **App auth changed** (commit `91acf1e`). Clerk deprecated
+  `createRouteMatcher`, because a path pattern can diverge from how Next.js
+  routes a request. `rag-knowledge-base/src/proxy.ts` is now a plain
+  `clerkMiddleware()` that only attaches the session. Each dashboard page
+  calls `auth.protect()` and each API route calls `requireUser()`. Verified
+  on a production build as a signed-out visitor: the dashboard pages
+  redirect to sign-in and all five API routes return a 401 JSON body.
+- **Checks:** pipeline tests: 92 (was 83). `npm test` in
+  `rag-knowledge-base`: still 179 in 18 files; build, lint and typecheck
+  pass.
+- **Not done, still true:**
+  - The Hub push. It waits for the owner's go-ahead; `scripts/push_dataset.py`
+    is not written. Phase 1 is complete except for this.
+  - The app is not deployed.
+  - Supabase's anon and authenticated roles keep their default table
+    grants, which row-level security blocks. Revoking them is an option
+    that has not been decided.
+  - The Python GPU stack lock is old (vLLM 0.31); it is upgraded as one set
+    before Phase 3.
+  - The gpt-4o-mini baseline rows cannot be re-measured after 2027-01-14.
+- Next: the Hub push once the owner approves; then Phase 2, the frozen
+  baseline on the 480-example test set, with the judge validated on hand
+  labels.

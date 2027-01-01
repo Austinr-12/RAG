@@ -6,7 +6,7 @@ For the project overview, the headline results and how this app relates to the f
 
 **Stack:** Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · Postgres + pgvector on Supabase · Prisma 7 · Clerk auth · OpenAI (`text-embedding-3-small` for embeddings, `gpt-6-luna` as the default answer model) · Vercel AI SDK v7 · Tailwind 4.
 
-**Status (2027-01-01):** feature-complete for its scope, runs locally, not deployed. The chat-panel fix of 2026-12-28 is verified by unit test, typecheck and build, and has not yet been exercised in a browser (the database holds 0 conversations). On 2026-12-28 the default answer model moved from `gpt-4o-mini` (shut down by OpenAI on 2027-01-14) to `gpt-6-luna`, and the chunker and PDF extraction were fixed. The Supabase project was unreachable that day; the owner restored it on 2026-12-29, and a check on 2027-01-01 found both connection URLs working, all three migrations applied, the HNSW and full-text indexes present, and row-level security enabled on every table. On 2027-01-01 the Aurora fixture was deleted and re-uploaded through the UI, so its 10 stored chunks come from the fixed chunker, and both evals were re-run on them with `gpt-6-luna` (see [Retrieval quality](#retrieval-quality)). The upload zone was fixed the same day (commit `9900822`) and a drag from File Explorer was confirmed in a browser by the owner. See [Limitations](#limitations) for what is still open.
+**Status (2027-01-01):** feature-complete for its scope, runs locally, not deployed. The chat-panel fix of 2026-12-28 was confirmed in a browser by the owner on 2027-01-01: after the Aurora fixture was re-uploaded, questions got cited answers and the conversation persisted. On 2026-12-28 the default answer model moved from `gpt-4o-mini` (shut down by OpenAI on 2027-01-14) to `gpt-6-luna`, and the chunker and PDF extraction were fixed. The Supabase project was unreachable that day; the owner restored it on 2026-12-29, and a check on 2027-01-01 found both connection URLs working, all three migrations applied, the HNSW and full-text indexes present, and row-level security enabled on every table. On 2027-01-01 the Aurora fixture was deleted and re-uploaded through the UI, so its 10 stored chunks come from the fixed chunker, and both evals were re-run on them with `gpt-6-luna` (see [Retrieval quality](#retrieval-quality)). The upload zone was fixed the same day (commit `9900822`) and a drag from File Explorer was confirmed in a browser by the owner. Also on 2027-01-01 the sign-in check moved out of `src/proxy.ts` into each dashboard page and API route (commit `91acf1e`; see [Security posture](#security-posture)); build, lint, typecheck and the 179 unit tests pass. See [Limitations](#limitations) for what is still open.
 
 ---
 
@@ -67,7 +67,7 @@ The `gpt-6-luna` rows are not a controlled comparison with the 2026-10-13 rows: 
 - Conversations are titled from the first user message
 
 **Security**
-- Clerk session required for `/dashboard/*` and `/api/*`
+- Clerk session required for every dashboard page and every API route. The check lives in the resource itself: each dashboard page (and the dashboard layout) calls `auth.protect()` and each API route calls `requireUser()`. `src/proxy.ts` only attaches the session and does not match paths
 - Per-user rate limits: 5 uploads/min · 50 uploads/day · 10 chats/min · 200 chats/day · 60 reads/min · 10 new conversations/min
 - Per-user quotas: 100 documents max · 500 chunks max per file · 500 conversations max · 2,000 characters per chat message
 - The chunk cap is enforced before the embedding call, so an oversized upload is rejected before it costs anything
@@ -228,7 +228,7 @@ rag-knowledge-base/
 │  │  ├─ openai.ts                      client singleton
 │  │  └─ prisma.ts                      client singleton with the PrismaPg adapter
 │  ├─ generated/prisma/                 generated client (gitignored)
-│  └─ proxy.ts                          Clerk middleware (Next 16 name for middleware.ts)
+│  └─ proxy.ts                          attaches the Clerk session; no path rules (Next 16 name for middleware.ts)
 ├─ prisma/
 │  ├─ schema.prisma                     User, Document, Chunk, Conversation, Message
 │  └─ migrations/                       versioned SQL, including the retrieval indexes
@@ -259,9 +259,11 @@ Unit tests sit next to the code they cover as `*.test.ts`.
 
 Two concerns: unauthorized access to another user's data, and spam or cost abuse.
 
-- **In place:** rate limits (six buckets); per-user document, chunk and conversation caps; sanitized error responses; typed 401 responses; filename length cap; id shape validation; per-user scoping on every database query; security headers (clickjacking, MIME sniffing, referrer, camera/microphone/geolocation disabled); only verified email addresses are stored or used to relink an account.
+- **In place:** a sign-in check in every dashboard page (`auth.protect()`) and every API route (`requireUser()`); rate limits (six buckets); per-user document, chunk and conversation caps; sanitized error responses; typed 401 responses; filename length cap; id shape validation; per-user scoping on every database query; security headers (clickjacking, MIME sniffing, referrer, camera/microphone/geolocation disabled); only verified email addresses are stored or used to relink an account.
 - **Deferred:** no `script-src` Content Security Policy yet (Next's inline bootstrap and Clerk's scripts need nonce plumbing); no pagination on `GET /api/documents` (rate-limited and capped at 100 documents); no memory bound on PDF parsing beyond the 10 MB upload limit.
 - **Reviewed, no change needed:** raw SQL is parameterized; Clerk session cookies are SameSite; React escapes all user-rendered strings.
+
+Where the sign-in check lives (commit `91acf1e`, 2027-01-01): Clerk deprecated `createRouteMatcher`, because a path pattern can diverge from how Next.js routes a request and leave a protected resource reachable. `src/proxy.ts` is now a plain `clerkMiddleware()` that only attaches the session. Verified on a production build as a signed-out visitor: the dashboard pages redirect to sign-in and all five API routes return a 401 JSON body.
 
 Per-user scoping was checked by code review. The unit tests mock the database, so there is no automated cross-tenant test against a real one.
 
@@ -274,8 +276,7 @@ Credentials: [`CREDENTIALS.md`](./CREDENTIALS.md) lists every secret and how to 
 - **Not deployed.** There is no live URL. The intended path is Vercel for the app, Supabase for Postgres and Upstash for rate limiting; the Upstash backend is covered only by unit tests against a stubbed API.
 - **The default model's baseline is small.** `gpt-6-luna` was measured once, on 2027-01-01, on the 12 Aurora questions (6 of 12 citations valid, 50.0%). The larger frozen baseline on the held-out test set belongs to Phase 2 of the fine-tune plan.
 - **Baselines span two chunk versions.** The Aurora fixture was re-uploaded on 2027-01-01, and the checked-in retrieval numbers ([`eval-results.md`](./eval-results.md), n=12) and the `gpt-6-luna` generation numbers were measured on its fixed chunks. The `gpt-4o-mini` and base-model generation numbers (n=11, 2026-10-13) were measured on old-style chunks and have not been re-run; `gpt-4o-mini` cannot be after 2027-01-14. Any other document stored before 2026-12-28 was chunked by the old code (separators dropped, PDF page markers left in) and needs re-uploading to get the fixed chunks.
-- **Chat-panel fix not browser-tested.** The 2026-12-28 fix is verified by unit test, typecheck and build only; it has not been exercised in a browser (0 conversations in the database on 2027-01-01).
-- **Row-level security is enabled with no policies.** Checked 2027-01-01: every table has RLS on and no policy, so Supabase's `anon` and `authenticated` API roles can read nothing. Those roles still hold Supabase's default table grants, which RLS blocks.
+- **Row-level security is enabled with no policies.** Checked 2027-01-01: every table has RLS on and no policy, so Supabase's `anon` and `authenticated` API roles can read nothing. Those roles still hold Supabase's default table grants, which RLS blocks; revoking the grants is an option that has not been decided.
 - **Small eval fixture.** Retrieval is measured on 12 questions over one 10-chunk document belonging to one user. It catches regressions; it says little about large or multi-user corpora.
 - **Citation precision is low on the measured baselines** (`gpt-6-luna`, the default: 50.0%, 6 of 12 citations, strict and lenient, 2027-01-01; the previous default, `gpt-4o-mini`: 45.5% lenient, 0% strict, n=11, 2026-10-13, on old chunks). The app renders citations and the eval checks them offline, but the chat route does not verify citations before showing an answer.
 - **Dense search recall with several users is unverified.** The user filter is applied after the approximate HNSW scan, so with many users' chunks in one index a user could get fewer dense candidates than requested. Not yet measured; the eval has a single user.
@@ -296,7 +297,7 @@ Breaking changes hit while building this, and what resolved them:
 - **AI SDK OpenAI provider v4:** `openai("model")` targets the Responses API (`/v1/responses`). Self-hosted OpenAI-compatible servers implement Chat Completions, so a custom `baseURL` needs `createOpenAI({ baseURL, apiKey }).chat("model")`. Also, `createOpenAI()` without an explicit `apiKey` falls back to `OPENAI_API_KEY`, so always pass one or the real key goes to the custom host.
 - **AI SDK 7 `useChat`:** extra request fields are no longer a top-level `body` option; they belong to the transport (`new DefaultChatTransport({ api, body })`). A type cast had hidden this, so the chat client was not sending `conversationId`. Fixed on 2026-12-28 with a small transport factory and a unit test on the request body.
 - **AI SDK 7, other changes:** `convertToModelMessages` became async; `useChat` dropped `input` / `handleInputChange` / `handleSubmit`, so the caller manages input state and calls `sendMessage({ text })`; `.toDataStreamResponse()` became `.toUIMessageStreamResponse()`.
-- **Next 16** renamed `middleware.ts` to `proxy.ts`. In Clerk 7, `<SignedIn>` became `<Show when="signed-in">` and `auth.protect()` is async.
+- **Next 16** renamed `middleware.ts` to `proxy.ts`. In Clerk 7, `<SignedIn>` became `<Show when="signed-in">` and `auth.protect()` is async. Clerk also deprecated `createRouteMatcher`; since 2027-01-01 `proxy.ts` is a plain `clerkMiddleware()` and each page and route does its own check.
 - **Prisma 7** moved `url` / `directUrl` out of `schema.prisma` into `prisma.config.ts`, needs `@prisma/adapter-pg`, and imports `PrismaClient` from a generated path, not from `@prisma/client`. As of 2026-12 the `latest` tag of the `prisma` npm package points at 8.x, a different product line, so install with an explicit 7.x version.
 - **`gpt-6-luna` is a reasoning model:** its default reasoning effort is medium, and the Chat Completions API rejects a custom `temperature` unless the effort is `none` (HTTP 400, seen on a live call from the dataset pipeline on 2026-12-28). It also rejects `max_tokens`; the cap has to be sent as `max_completion_tokens`, and that cap counts reasoning tokens. In this app the failure is quieter: `@ai-sdk/openai` drops the temperature and emits a call warning. Setting effort `none` (in `src/lib/rag/model.ts`) restores the pinned temperature 0.2 and leaves the whole 1024-token cap for the answer.
 - **Postgres full-text:** `websearch_to_tsquery` AND-joins terms, which misses too often on natural-language questions. `buildTsQuery` in `src/lib/rag/hybrid.ts` sanitizes the terms and OR-joins them.
