@@ -423,7 +423,7 @@ def test_write_splits_writes_one_file_per_split_and_reports_it(tmp_path):
     assert report["train"]["libraries"] == ["tax-help"] and report["test"]["libraries"] == ["health-guides"]
     for name, info in report.items():
         path = out / f"{name}.jsonl"
-        assert info["file"] == str(path)
+        assert info["file"] == path.name  # a bare name: the stats file is tracked
         rows = [Example.from_json(json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines()]
         assert len(rows) == info["examples"] and all(r.target for r in rows)
     assert Example.from_json(json.loads((out / "validation.jsonl").read_text(encoding="utf-8"))) == exs[1]

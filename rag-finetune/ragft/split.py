@@ -48,6 +48,6 @@ def write_splits(splits: dict[str, list[Example]], out_dir: Path) -> dict:
             "examples": len(exs),
             "by_type": dict(Counter(ex.type for ex in exs).most_common()),
             "libraries": sorted({ex.library for ex in exs}),
-            "file": str(path),
+            "file": path.name,  # not the absolute path: this lands in a tracked stats file
         }
     return report

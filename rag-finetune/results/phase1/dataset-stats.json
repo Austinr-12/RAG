@@ -1,0 +1,227 @@
+{
+  "built_at": "2027-01-01T14:41:56",
+  "teacher": "gpt-6-luna",
+  "contract_sha256": "00e407e90e90cac386c799ff360373dd7b820f3d4dfeee093ebad79d6b12ce19",
+  "seed": 20261023,
+  "workers": 6,
+  "candidates_planned": {
+    "single": 2250,
+    "two_gold": 450,
+    "negative": 675,
+    "partial": 244,
+    "multiturn": 368
+  },
+  "gold_pool": 3494,
+  "golds_exhausted": false,
+  "golds_short_types": {},
+  "filters": {
+    "candidates": 3963,
+    "kept": 3527,
+    "kept_rate": 0.89,
+    "rejected": {
+      "gold_not_cited": {
+        "count": 205,
+        "rate": 0.0517
+      },
+      "near_duplicate_question": {
+        "count": 51,
+        "rate": 0.0129
+      },
+      "quote_not_verbatim": {
+        "count": 49,
+        "rate": 0.0124
+      },
+      "partial_covered_part_missing": {
+        "count": 49,
+        "rate": 0.0124
+      },
+      "question_refers_to_passage": {
+        "count": 42,
+        "rate": 0.0106
+      },
+      "partial_uncovered_not_acknowledged": {
+        "count": 14,
+        "rate": 0.0035
+      },
+      "number_not_in_sources": {
+        "count": 13,
+        "rate": 0.0033
+      },
+      "answerable_abstained": {
+        "count": 11,
+        "rate": 0.0028
+      },
+      "no_citation": {
+        "count": 2,
+        "rate": 0.0005
+      }
+    },
+    "rejected_by_type": {
+      "multiturn_answerable": {
+        "near_duplicate_question": 14,
+        "gold_not_cited": 6,
+        "quote_not_verbatim": 6,
+        "no_citation": 2,
+        "question_refers_to_passage": 1
+      },
+      "multiturn_empty": {
+        "near_duplicate_question": 17
+      },
+      "multiturn_uncovered": {
+        "near_duplicate_question": 16,
+        "question_refers_to_passage": 1
+      },
+      "negative": {
+        "question_refers_to_passage": 8
+      },
+      "partial": {
+        "partial_covered_part_missing": 49,
+        "partial_uncovered_not_acknowledged": 14,
+        "gold_not_cited": 12,
+        "question_refers_to_passage": 4,
+        "number_not_in_sources": 3,
+        "quote_not_verbatim": 2
+      },
+      "single": {
+        "gold_not_cited": 144,
+        "quote_not_verbatim": 29,
+        "question_refers_to_passage": 26,
+        "answerable_abstained": 9,
+        "number_not_in_sources": 7,
+        "near_duplicate_question": 4
+      },
+      "two_gold": {
+        "gold_not_cited": 43,
+        "quote_not_verbatim": 12,
+        "number_not_in_sources": 3,
+        "answerable_abstained": 2,
+        "question_refers_to_passage": 2
+      }
+    },
+    "repairs": {
+      "examples": 1736,
+      "examples_kept": 1503,
+      "by_kind": {
+        "quote_unwrapped": 1361,
+        "quote_shortened": 513,
+        "quote_fuzzy": 189,
+        "quote_trimmed": 73,
+        "quote_normalized": 35,
+        "quote_segment": 11,
+        "document_name_partial": 2
+      }
+    }
+  },
+  "side_rejections": {
+    "question_span_not_in_passage": 130,
+    "two_gold_span_not_in_passage": 24,
+    "negative_still_answerable": 338
+  },
+  "kept_by_type": {
+    "single": 2032,
+    "negative": 671,
+    "two_gold": 393,
+    "partial": 165,
+    "multiturn_answerable": 151,
+    "multiturn_empty": 63,
+    "multiturn_uncovered": 52
+  },
+  "kept_by_library": {
+    "wikipedia-history": 341,
+    "wikipedia-science": 339,
+    "wikipedia-technology": 319,
+    "security-standards": 273,
+    "workplace-safety": 271,
+    "python-tutorial": 255,
+    "classic-books": 253,
+    "us-founding-documents": 234,
+    "tax-help": 222,
+    "django-docs": 199,
+    "rust-book": 166,
+    "health-guides": 161,
+    "earth-and-space": 135,
+    "money-and-home": 132,
+    "home-hazards": 131,
+    "copyright-office": 96
+  },
+  "name_styles": {
+    "title": 1065,
+    "filename": 2462
+  },
+  "short_contexts": 279,
+  "cache": {
+    "hits": 410,
+    "misses": 8256
+  },
+  "elapsed_s": 1220,
+  "splits": {
+    "train": {
+      "examples": 2881,
+      "by_type": {
+        "single": 1659,
+        "negative": 540,
+        "two_gold": 321,
+        "partial": 139,
+        "multiturn_answerable": 132,
+        "multiturn_empty": 53,
+        "multiturn_uncovered": 37
+      },
+      "libraries": [
+        "classic-books",
+        "copyright-office",
+        "django-docs",
+        "earth-and-space",
+        "home-hazards",
+        "money-and-home",
+        "python-tutorial",
+        "security-standards",
+        "tax-help",
+        "us-founding-documents",
+        "wikipedia-history",
+        "wikipedia-science",
+        "workplace-safety"
+      ],
+      "file": "train.jsonl"
+    },
+    "validation": {
+      "examples": 166,
+      "by_type": {
+        "single": 90,
+        "negative": 40,
+        "two_gold": 25,
+        "multiturn_answerable": 5,
+        "partial": 3,
+        "multiturn_empty": 2,
+        "multiturn_uncovered": 1
+      },
+      "libraries": [
+        "rust-book"
+      ],
+      "file": "validation.jsonl"
+    },
+    "test": {
+      "examples": 480,
+      "by_type": {
+        "single": 283,
+        "negative": 91,
+        "two_gold": 47,
+        "partial": 23,
+        "multiturn_uncovered": 14,
+        "multiturn_answerable": 14,
+        "multiturn_empty": 8
+      },
+      "libraries": [
+        "health-guides",
+        "wikipedia-technology"
+      ],
+      "file": "test.jsonl"
+    }
+  },
+  "build_command": "python scripts/build_dataset.py --target 3000 --oversample 1.25 --workers 6",
+  "corpus": {
+    "documents": 101,
+    "files": 104,
+    "chunks": 12332,
+    "libraries": 16
+  }
+}
