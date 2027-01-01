@@ -1,6 +1,11 @@
+import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  // Auth is checked here, next to the page, and not by path matching in
+  // proxy.ts: a layout is not re-rendered on client-side navigation, and a
+  // path pattern can drift from how Next.js routes a request.
+  await auth.protect();
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-14">
       <header>

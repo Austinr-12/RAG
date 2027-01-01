@@ -1,6 +1,11 @@
+import { auth } from "@clerk/nextjs/server";
 import { DocumentsPanel } from "@/components/documents/DocumentsPanel";
 
-export default function DocumentsPage() {
+export default async function DocumentsPage() {
+  // Auth is checked here, next to the page, and not by path matching in
+  // proxy.ts: a layout is not re-rendered on client-side navigation, and a
+  // path pattern can drift from how Next.js routes a request.
+  await auth.protect();
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-12">
       <header className="mb-8">

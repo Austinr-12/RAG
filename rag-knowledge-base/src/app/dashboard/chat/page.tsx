@@ -1,3 +1,4 @@
+import { auth } from "@clerk/nextjs/server";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { getOrCreateUser } from "@/lib/auth/getOrCreateUser";
 import { getOrCreateActiveConversation } from "@/lib/chat/persistence";
@@ -6,6 +7,10 @@ import { getOrCreateActiveConversation } from "@/lib/chat/persistence";
 // active conversation + its messages in the initial HTML. That removes a
 // client-side round-trip and prevents the flash-of-empty-chat on refresh.
 export default async function ChatPage() {
+  // Auth is checked here, next to the page, and not by path matching in
+  // proxy.ts: a layout is not re-rendered on client-side navigation, and a
+  // path pattern can drift from how Next.js routes a request.
+  await auth.protect();
   const user = await getOrCreateUser();
   const conversation = await getOrCreateActiveConversation(user.id);
 
