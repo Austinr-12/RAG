@@ -123,7 +123,7 @@ class ResponseCache:
 QUESTION_SYSTEM = """You write questions for testing a document question-answering assistant.
 Given one passage from a user's document, write {n} questions that:
 - can each be answered from this passage alone, with a specific fact (a number, name, date, condition, procedure step, definition or rule);
-- sound like a real person who has NOT read the passage and does not know its wording (never say "according to the passage" or "the text");
+- sound like a real person who has NOT read the passage and does not know its wording. The person uploaded whole documents and never sees passages: never write "the passage", "this passage", "the excerpt", "the text" or "according to"; name the subject itself instead ("What does Sun Tzu say about ...", not "What does the passage say about ...");
 - vary in form (how much, when, what happens if, which, can I, what is the difference);
 - are not answerable from general knowledge alone.
 For each question give answer_span: the shortest EXACT substring of the passage (copy it character for character, at most 200 characters) that answers it.
@@ -139,7 +139,7 @@ Given two passages from a user's documents, write {n} questions. Each question h
 Rules:
 - do not ask how the passages relate, compare or differ; just ask for the two facts;
 - each part must be answerable from its passage alone and not from general knowledge;
-- sound like a real person who has NOT read the passages and does not know their wording (never say "the passage" or "the text").
+- sound like a real person who has NOT read the passages and does not know their wording. The person uploaded whole documents and never sees passages: never write "the passage", "the excerpt" or "the text"; name the subject itself instead.
 For each question give answer_span_a: the shortest EXACT substring of passage A (copied character for character, at most 200 characters) that answers the first part, and answer_span_b: the same for passage B and the second part.
 Return JSON: {{"questions": [{{"question": "...", "answer_span_a": "...", "answer_span_b": "..."}}]}}"""
 

@@ -84,6 +84,35 @@ def wikipedia_text(payload: bytes, title: str) -> bytes:
     return (header + extract + "\n").encode("utf-8")
 
 
+_PG_START_RE = re.compile(r"\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^*]*\*\*\*")
+_PG_END_RE = re.compile(r"\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^*]*\*\*\*")
+
+
+def is_gutenberg(url: str) -> bool:
+    host = urllib.parse.urlparse(url).hostname or ""
+    return host == "gutenberg.org" or host.endswith(".gutenberg.org")
+
+
+def strip_gutenberg(blob: bytes) -> bytes:
+    """Keep only the work itself: the text between Project Gutenberg's START
+    and END marker lines.
+
+    Why: every Gutenberg file carries a short header and an 18 KB licence
+    after the work, identical in every book. Left in, the licence is most of
+    a short document (83% of the Bill of Rights file), questions get written
+    about refund terms instead of the work, and the same passage appears
+    under several document names, so a citation can name the wrong document
+    and still quote real text. The public-domain text without the Project
+    Gutenberg wrapper is also what may be redistributed freely. Raises when a
+    marker is missing, so a changed file format fails loudly instead of
+    passing the wrapper through."""
+    text = blob.decode("utf-8-sig")
+    start, end = _PG_START_RE.search(text), _PG_END_RE.search(text)
+    if not start or not end or end.start() <= start.end():
+        raise RuntimeError("Project Gutenberg START/END markers not found")
+    return text[start.end() : end.start()].strip().encode("utf-8") + b"\n"
+
+
 def looks_like_text(blob: bytes) -> bool:
     sample = blob[:20_000]
     try:
@@ -163,6 +192,8 @@ def process(entry: dict, *, check: bool, force: bool) -> tuple[dict | None, dict
             blob = fetch_bytes(url)
             if entry["kind"] == "wikipedia":
                 blob = wikipedia_text(blob, entry["title"])
+            elif is_gutenberg(url):
+                blob = strip_gutenberg(blob)
             reason = verify(entry, blob)
             if reason:
                 raise RuntimeError(reason)

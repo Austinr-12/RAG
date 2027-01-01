@@ -448,3 +448,76 @@ def test_hedges_as_unanswered_reads_prose_not_quotes():
     assert hedges_as_unanswered("That detail is not mentioned in the guide.")
     assert not hedges_as_unanswered("Adults need 150 minutes a week.\n> **Guide** \u2014 does not specify a time of day")
     assert not hedges_as_unanswered("The warranty lasts two years.")
+
+
+# -- checks added after the 2027-01-01 read of the dry run ---------------------
+
+def test_question_about_the_passage_is_rejected():
+    from ragft.filters import refers_to_passage
+    assert refers_to_passage("Where does the passage say to look next?")
+    assert refers_to_passage("According to the text, who signed it?")
+    assert refers_to_passage("What does this excerpt recommend?")
+    assert not refers_to_passage("How long is the warranty?")
+    assert not refers_to_passage("Which text editor does the tutorial use?")
+    t = f"The warranty lasts one year.\n> **{DOC}** — covered by a one-year limited warranty"
+    e = ex("single", t)
+    e.question = "How long does the passage say the warranty lasts?"
+    assert check_example(CONTRACT, e) == "question_refers_to_passage"
+
+
+def test_number_in_prose_must_come_from_the_sources_question_or_history():
+    from ragft.filters import unsupported_numbers
+    cite = f"> **{DOC}** — covered by a one-year limited warranty"
+    invented = ex("single", f"The warranty lasts 24 months.\n{cite}")
+    assert unsupported_numbers(invented) == ["24"]
+    assert check_example(CONTRACT, invented) == "number_not_in_sources"
+    # A number from another source, from the question, or a list marker is fine.
+    assert unsupported_numbers(ex("single", f"Call 1-800-287-6721.\n{cite}")) == []
+    listed = ex("single", f"1. The warranty lasts one year.\n{cite}\n2) It starts at purchase.")
+    assert unsupported_numbers(listed) == [] and check_example(CONTRACT, listed) is None
+    asked = ex("single", f"Yes, 15 days is within the warranty.\n{cite}")
+    asked.question = "Is a failure after 15 days covered?"
+    assert unsupported_numbers(asked) == []
+    # Thousands separators do not matter; a number only inside a quote line is not prose.
+    big = [{"documentName": DOC, "content": TEXT + " It cost $2,899.", "normalized": TEXT + " It cost $2,899."}]
+    assert unsupported_numbers(ex("single", f"It cost 2899 dollars.\n{cite}", sources=big)) == []
+
+
+def test_gold_must_be_cited_under_the_gold_documents_name():
+    # The same passage is present under two names (shared boilerplate). Quoting
+    # it under the other name is verbatim and valid, and still the wrong file.
+    twin = [{"documentName": DOC, "content": TEXT, "normalized": TEXT},
+            {"documentName": "other-copy.txt", "content": TEXT + " More.", "normalized": TEXT + " More."}]
+    wrong = ex("single", "The warranty lasts one year.\n> **other-copy.txt** — covered by a one-year limited warranty", sources=twin)
+    assert check_example(CONTRACT, wrong) == "gold_not_cited"
+    right = ex("single", f"The warranty lasts one year.\n> **{DOC}** — covered by a one-year limited warranty", sources=twin)
+    assert check_example(CONTRACT, right) is None
+
+
+def test_shorten_quote_prefers_whole_sentences():
+    first = "The effective date is the day the Office receives all required elements in proper form."
+    second = "If the Office receives an unacceptable deposit, the date is set when acceptable materials arrive."
+    third = "Fees are not refundable under any circumstances at all, whatever the outcome of the claim may be."
+    quote = f"{first} {second} {third}"
+    assert len(quote) > 200
+    # The hint sits in the second sentence: the result is that sentence, whole,
+    # not a 200-character window that starts mid-way through the first.
+    out = shorten_quote(quote, 200, hint="unacceptable deposit acceptable materials arrive")
+    assert out == second
+    # Two whole sentences are kept when both fit.
+    assert shorten_quote(quote, 200, hint="effective date unacceptable deposit") == f"{first} {second}"
+
+
+def test_shorten_quote_falls_back_to_a_window_on_a_sentence_edge():
+    long_sentence = "The committee " + " ".join(f"considered item{i:02d}" for i in range(1, 30)) + " and adjourned."
+    out = shorten_quote(long_sentence, 200, hint="adjourned item29")
+    assert out is not None and len(out) <= 200 and out in long_sentence and out.endswith("and adjourned.")
+
+
+def test_repair_strips_trailing_spaces_from_every_target():
+    e = ex("single", f"The warranty lasts one year.  \n> **{DOC}** — covered by a one-year limited warranty  ")
+    repair_example(CONTRACT, e)
+    assert e.target == f"The warranty lasts one year.\n> **{DOC}** — covered by a one-year limited warranty"
+    n = ex("negative", canonical_abstention(CONTRACT) + "  \n")
+    repair_example(CONTRACT, n)
+    assert n.target == canonical_abstention(CONTRACT)

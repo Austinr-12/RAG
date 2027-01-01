@@ -139,3 +139,28 @@ if __name__ == "__main__":
         test()
         print(f"ok  {test.__name__}")
     print(f"{len(tests)} passed")
+
+
+def test_strip_gutenberg_keeps_only_the_work():
+    raw = ("\ufeffThe Project Gutenberg eBook of Example\r\n\r\nTitle: Example\r\n\r\n"
+           "*** START OF THE PROJECT GUTENBERG EBOOK EXAMPLE ***\r\n\r\nCHAPTER I.\r\n\r\nIt was a bright day.\r\n\r\n"
+           "*** END OF THE PROJECT GUTENBERG EBOOK EXAMPLE ***\r\n\r\nUpdated editions will replace the previous one. "
+           "You provide a full refund of any money paid.\r\n")
+    out = fetch_corpus.strip_gutenberg(raw.encode("utf-8")).decode("utf-8")
+    assert out == "CHAPTER I.\r\n\r\nIt was a bright day.\n"
+    assert "Gutenberg" not in out and "refund" not in out
+
+
+def test_strip_gutenberg_fails_loudly_without_markers():
+    import pytest
+    with pytest.raises(RuntimeError, match="markers not found"):
+        fetch_corpus.strip_gutenberg(b"Just a text file with no wrapper at all.")
+    with pytest.raises(RuntimeError):
+        fetch_corpus.strip_gutenberg(b"*** END OF THE PROJECT GUTENBERG EBOOK X ***\n*** START OF THE PROJECT GUTENBERG EBOOK X ***")
+
+
+def test_is_gutenberg_matches_the_host_only():
+    assert fetch_corpus.is_gutenberg("https://www.gutenberg.org/cache/epub/11/pg11.txt")
+    assert fetch_corpus.is_gutenberg("https://gutenberg.org/files/1/1.txt")
+    assert not fetch_corpus.is_gutenberg("https://example.org/gutenberg.org/file.txt")
+    assert not fetch_corpus.is_gutenberg("https://notgutenberg.org/x.txt")

@@ -1,13 +1,13 @@
 # Corpus quality report
 
 Chunks file: `data/generated/chunks.jsonl`  
-Documents: **104** (45 PDFs, 43%), chunks: **12645**, documents passing all heuristics: **100/104**
+Documents: **104** (45 PDFs, 43%), chunks: **12332**, documents passing all heuristics: **100/104**
 
 ## Per library
 
 | library | docs | ok | PDFs | chunks |
 |---|---|---|---|---|
-| classic-books | 6 | 6 | 0 | 1747 |
+| classic-books | 6 | 6 | 0 | 1590 |
 | copyright-office | 7 | 7 | 7 | 136 |
 | django-docs | 7 | 7 | 0 | 272 |
 | earth-and-space | 4 | 4 | 4 | 308 |
@@ -18,7 +18,7 @@ Documents: **104** (45 PDFs, 43%), chunks: **12645**, documents passing all heur
 | rust-book | 8 | 8 | 0 | 195 |
 | security-standards | 7 | 7 | 7 | 1808 |
 | tax-help | 7 | 7 | 7 | 1855 |
-| us-founding-documents | 9 | 9 | 0 | 1844 |
+| us-founding-documents | 9 | 9 | 0 | 1688 |
 | wikipedia-history | 7 | 7 | 0 | 756 |
 | wikipedia-science | 7 | 6 | 0 | 682 |
 | wikipedia-technology | 7 | 6 | 0 | 581 |
@@ -51,21 +51,21 @@ Documents: **104** (45 PDFs, 43%), chunks: **12645**, documents passing all heur
 | federal-reserve-purposes-and-functions-ch3-monetary-policy.pdf | money-and-home | 104 | 100647 | 0.806 | 0.194 | 965 | ok |
 | federal-reserve-purposes-and-functions-ch4-financial-stability.pdf | money-and-home | 50 | 47899 | 0.806 | 0.401 | 956 | ok |
 | federal-reserve-the-fed-explained.pdf | money-and-home | 410 | 390057 | 0.811 | 0.258 | 949 | ok |
-| gutenberg-1-declaration-of-independence.txt | us-founding-documents | 40 | 38282 | 0.778 | 0.083 | 925 | ok |
-| gutenberg-11-alices-adventures-in-wonderland.txt | classic-books | 218 | 210031 | 0.736 | 0.111 | 931 | ok |
-| gutenberg-132-the-art-of-war.txt | classic-books | 441 | 425201 | 0.755 | 0.093 | 938 | ok |
-| gutenberg-1404-the-federalist-papers-part1of4.txt | us-founding-documents | 417 | 370303 | 0.811 | 0.071 | 885 | ok |
-| gutenberg-1404-the-federalist-papers-part2of4.txt | us-founding-documents | 409 | 369806 | 0.81 | 0.056 | 902 | ok |
-| gutenberg-1404-the-federalist-papers-part3of4.txt | us-founding-documents | 410 | 369338 | 0.811 | 0.061 | 898 | ok |
-| gutenberg-1404-the-federalist-papers-part4of4.txt | us-founding-documents | 408 | 364245 | 0.806 | 0.06 | 890 | ok |
-| gutenberg-16-peter-pan.txt | classic-books | 365 | 352607 | 0.747 | 0.154 | 936 | ok |
-| gutenberg-1952-the-yellow-wallpaper.txt | classic-books | 68 | 65128 | 0.758 | 0.125 | 924 | ok |
-| gutenberg-2-bill-of-rights.txt | us-founding-documents | 30 | 28323 | 0.776 | 0.078 | 910 | ok |
-| gutenberg-3-jfk-inaugural-address.txt | us-founding-documents | 36 | 34319 | 0.771 | 0.062 | 923 | ok |
-| gutenberg-36-the-war-of-the-worlds.txt | classic-books | 472 | 455536 | 0.775 | 0.073 | 943 | ok |
-| gutenberg-5-united-states-constitution.txt | us-founding-documents | 63 | 60350 | 0.781 | 0.117 | 928 | ok |
-| gutenberg-8-lincoln-second-inaugural-address.txt | us-founding-documents | 31 | 29832 | 0.778 | 0.063 | 931 | ok |
-| gutenberg-844-the-importance-of-being-earnest.txt | classic-books | 183 | 176611 | 0.746 | 0.393 | 926 | ok |
+| gutenberg-1-declaration-of-independence.txt | us-founding-documents | 14 | 13339 | 0.783 | 0.069 | 924 | ok |
+| gutenberg-11-alices-adventures-in-wonderland.txt | classic-books | 192 | 185277 | 0.731 | 0.118 | 933 | ok |
+| gutenberg-132-the-art-of-war.txt | classic-books | 414 | 400203 | 0.753 | 0.094 | 941 | ok |
+| gutenberg-1404-the-federalist-papers-part1of4.txt | us-founding-documents | 408 | 362842 | 0.812 | 0.071 | 887 | ok |
+| gutenberg-1404-the-federalist-papers-part2of4.txt | us-founding-documents | 404 | 364595 | 0.81 | 0.056 | 900 | ok |
+| gutenberg-1404-the-federalist-papers-part3of4.txt | us-founding-documents | 402 | 362761 | 0.811 | 0.059 | 900 | ok |
+| gutenberg-1404-the-federalist-papers-part4of4.txt | us-founding-documents | 402 | 358632 | 0.807 | 0.06 | 890 | ok |
+| gutenberg-16-peter-pan.txt | classic-books | 340 | 328094 | 0.745 | 0.159 | 935 | ok |
+| gutenberg-1952-the-yellow-wallpaper.txt | classic-books | 42 | 40370 | 0.746 | 0.166 | 929 | ok |
+| gutenberg-2-bill-of-rights.txt | us-founding-documents | 4 | 3555 | 0.767 | 0.212 | 854 | ok |
+| gutenberg-3-jfk-inaugural-address.txt | us-founding-documents | 11 | 9744 | 0.759 | 0.04 | 866 | ok |
+| gutenberg-36-the-war-of-the-worlds.txt | classic-books | 446 | 430845 | 0.775 | 0.072 | 945 | ok |
+| gutenberg-5-united-states-constitution.txt | us-founding-documents | 37 | 35587 | 0.784 | 0.158 | 935 | ok |
+| gutenberg-8-lincoln-second-inaugural-address.txt | us-founding-documents | 6 | 5237 | 0.773 | 0.036 | 851 | ok |
+| gutenberg-844-the-importance-of-being-earnest.txt | classic-books | 156 | 151511 | 0.74 | 0.432 | 931 | ok |
 | irs-publication-463-travel-gift-car-expenses.pdf | tax-help | 361 | 350117 | 0.747 | 0.191 | 968 | ok |
 | irs-publication-501-dependents-standard-deduction.pdf | tax-help | 257 | 251034 | 0.754 | 0.197 | 976 | ok |
 | irs-publication-502-medical-and-dental-expenses.pdf | tax-help | 149 | 145205 | 0.777 | 0.263 | 973 | ok |

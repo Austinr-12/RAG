@@ -66,6 +66,11 @@ STATS = ROOT / "results" / "phase1" / "dataset-stats.json"
 MIX = {"single": 0.60, "two_gold": 0.10, "negative": 0.18, "partial": 0.05, "multiturn": 0.07}
 # Expected candidates per gold chunk, used to size each batch of jobs.
 YIELD = {"single": 2, "two_gold": 1, "negative": 1, "partial": 1}
+# Extra candidates for the types that lose the most to the filters, so the
+# kept mix lands nearer MIX. Set from the 2027-01-01 dry run (325 candidates):
+# partial kept 19 of 24, two_gold 30 of 40, and multi-turn reached 5.4% of the
+# kept set against a 7% plan. Applied on top of --oversample.
+TYPE_BOOST = {"partial": 1.3, "two_gold": 1.2, "multiturn": 1.4}
 MAX_PER_DOCUMENT = 40
 MIN_GOLD_CHARS = 350
 MIN_ALPHA_RATIO = 0.6
@@ -328,7 +333,7 @@ def main() -> int:
     n_cand = int(args.target * args.oversample)
     if args.limit:
         n_cand = min(n_cand, args.limit)
-    quota = {t: max(1, round(n_cand * MIX[t])) for t in types}
+    quota = {t: max(1, round(n_cand * MIX[t] * TYPE_BOOST.get(t, 1.0))) for t in types}
     print(f"corpus: {corpus.summary()['documents']} docs, {corpus.summary()['chunks']} chunks | candidates planned: {quota} | workers: {workers}")
 
     golds_wanted = sum(quota.values()) + 50

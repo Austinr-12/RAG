@@ -125,6 +125,51 @@ def hedges_as_unanswered(target: str) -> bool:
     return bool(_HEDGE_RE.search(prose))
 
 
+_META_QUESTION_RE = re.compile(
+    r"\b(?:the|this|that) (?:passage|excerpt|snippet)s?\b"
+    r"|\baccording to the (?:text|sources?)\b"
+    r"|\bthe (?:provided|given|above) (?:text|sources?|context)\b",
+    re.IGNORECASE,
+)
+
+
+def refers_to_passage(question: str) -> bool:
+    """True when the question talks about "the passage" it was written from.
+
+    Why: the question writer sees one chunk and sometimes asks "Where does the
+    passage say to look next?". A user of the app never sees passages; they
+    ask about their documents. Such a question is not one the student will
+    meet, and it only makes sense next to the chunk it came from."""
+    return bool(_META_QUESTION_RE.search(question))
+
+
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+_LIST_MARKER_RE = re.compile(r"^\s*(?:[-*]\s+)?\d+[.)]\s+")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "") for n in _NUMBER_RE.findall(text)}
+
+
+def unsupported_numbers(ex: Example) -> list[str]:
+    """Numbers in the answer's prose that appear nowhere in the sources, the
+    question or the earlier turns.
+
+    Why: a number is the cheapest kind of invented fact to detect. Citation
+    checks only cover the quoted lines; the sentence above a quote can still
+    state "within 60 days" when the source says 30. List markers ("1.") and
+    the citation lines themselves are ignored."""
+    prose = "\n".join(_LIST_MARKER_RE.sub("", l) for l in (ex.target or "").splitlines() if not l.lstrip().startswith(">"))
+    known = " ".join(
+        [ex.question]
+        + [s.get("normalized") or s["content"] for s in ex.sources]
+        + [s["documentName"] for s in ex.sources]
+        + [m["content"] for m in ex.history]
+    )
+    have = _numbers(known)
+    return sorted(n for n in _numbers(prose) if n not in have)
+
+
 def check_example(contract: Contract, ex: Example) -> str | None:
     """Return None when the example passes, else the name of the first failing check."""
     target = (ex.target or "").strip()
@@ -132,6 +177,8 @@ def check_example(contract: Contract, ex: Example) -> str | None:
         return "empty_target"
     if _rendered_chars(contract, ex) > MAX_CHARS:
         return "too_long"
+    if refers_to_passage(ex.question):
+        return "question_refers_to_passage"
 
     scan = scan_citations(contract, target, ex.sources)
     cites = scan["citations"]
@@ -150,6 +197,8 @@ def check_example(contract: Contract, ex: Example) -> str | None:
                 return "quote_too_long"
         if not _golds_cited(contract, ex, cites):
             return "gold_not_cited"
+        if unsupported_numbers(ex):
+            return "number_not_in_sources"
         if ex.type != "partial" and hedges_as_unanswered(target):
             return "answerable_abstained"
         if ex.type == "partial":
@@ -178,16 +227,22 @@ def _shared_run(a: str, b: str) -> int:
 
 
 def _golds_cited(contract: Contract, ex: Example, cites: list[dict]) -> bool:
-    """Every gold chunk must be quoted by at least one valid citation: the
-    quote is inside the gold text, or it names the gold document and runs
-    from the gold text across the chunk edge into the neighbor chunk."""
+    """Every gold chunk must be quoted by at least one valid citation that
+    names the gold document: the quote is inside the gold text, or it runs
+    from the gold text across the chunk edge into the neighbor chunk.
+
+    Why the name must match even when the quote is inside the gold text: two
+    documents can share a passage (boilerplate, a quoted statute). A citation
+    that quotes it under the other document's name is verbatim and valid, and
+    still points the reader at the wrong file."""
     valid = [(c["documentName"], flatten(strip_wrapping_quotes(contract, c["quote"]))) for c in cites if c["valid"]]
     for g in ex.gold:
         text = flatten(g.get("normalized", ""))
-        if any(q and q in text for _, q in valid):
-            continue
         gold_names = {s["documentName"] for s in ex.sources if flatten(s.get("normalized") or s["content"]) == text}
-        if any(n in gold_names and _shared_run(q, text) >= min(len(q), BOUNDARY_RUN_CHARS) for n, q in valid if q):
+        named = [q for n, q in valid if q and n in gold_names]
+        if any(q in text for q in named):
+            continue
+        if any(_shared_run(q, text) >= min(len(q), BOUNDARY_RUN_CHARS) for q in named):
             continue
         return False
     return True
@@ -411,25 +466,57 @@ def repair_quote(contract: Contract, quote: str, texts: Sequence[str], hint: str
     return None
 
 
+_SENTENCE_END = ".!?"
+_CLAUSE_END = ",;:—–"
+# A window with better edges is preferred over the one that keeps the most
+# hint words, unless it loses more than this share of them.
+EDGE_WINDOW_MIN_SHARE = 0.8
+
+
+def _edge_after(word: str) -> int:
+    """How clean a cut is right after ``word``: 2 at a sentence end, 1 at a
+    clause end (comma, semicolon, colon, dash), 0 inside a clause."""
+    last = word.rstrip(_CLOSING_MARKS + ")]")[-1:]
+    return 2 if last in _SENTENCE_END and last else 1 if last in _CLAUSE_END and last else 0
+
+
 def shorten_quote(quote: str, max_chars: int, hint: str = "") -> str | None:
-    """The best whole-word window of a verbatim quote that is longer than
-    ``max_chars``: the window that keeps the most words of ``hint`` (the gold
-    span and answer text), the longest on a tie. None when no word fits."""
+    """The best window of a verbatim quote that is longer than ``max_chars``.
+
+    Windows are runs of whole words. Each is scored on two things: how many
+    words of ``hint`` (the gold span and answer text) it keeps, and how clean
+    its two edges are (sentence edge 2, clause edge 1, mid-clause 0). Among
+    the windows that keep at least EDGE_WINDOW_MIN_SHARE of the best hint
+    score, the cleanest edges win; a window of whole sentences is then taken
+    as tight as possible, any other as long as possible.
+
+    Why: the first version took whichever window kept the most hint words,
+    and the result often began in the middle of a sentence ("accordance with
+    paragraph 1.F.3, a full refund of ...") or stopped before its last word.
+    That is verbatim and valid, and it teaches the student to cut quotes at
+    arbitrary points. A single sentence longer than the limit still has to be
+    cut somewhere; it is then cut at a clause edge when one is available.
+    None when no word fits."""
     words = quote.split(" ")
     hint_words = _hint_tokens(hint)
-    best: tuple[tuple[int, int], str] | None = None
+    start_edge = [2 if i == 0 else _edge_after(words[i - 1]) for i in range(len(words))]
+    end_edge = [2 if j == len(words) - 1 else _edge_after(words[j]) for j in range(len(words))]
+    windows: list[tuple[int, int, str]] = []  # (hint score, edges, text)
     for i in range(len(words)):
-        j, length = i, -1
-        while j < len(words) and length + 1 + len(words[j]) <= max_chars:
+        length = -1
+        for j in range(i, len(words)):
             length += 1 + len(words[j])
-            j += 1
-        if j == i:
-            continue
-        cand = " ".join(words[i:j])
-        key = (len(_hint_tokens(cand) & hint_words), len(cand))
-        if best is None or key > best[0]:
-            best = (key, cand)
-    return best[1] if best else None
+            if length > max_chars:
+                break
+            cand = " ".join(words[i : j + 1])
+            windows.append((len(_hint_tokens(cand) & hint_words), start_edge[i] + end_edge[j], cand))
+    if not windows:
+        return None
+    floor = EDGE_WINDOW_MIN_SHARE * max(w[0] for w in windows)
+    eligible = [w for w in windows if w[0] >= floor]
+    # Whole sentences (edges == 4): tightest on a tie, since a sentence that
+    # adds no hint word is not what the answer rests on. Otherwise longest.
+    return max(eligible, key=lambda w: (w[1], w[0], -len(w[2]) if w[1] == 4 else len(w[2])))[2]
 
 
 def repair_example(contract: Contract, ex: Example) -> list[dict]:
@@ -442,6 +529,10 @@ def repair_example(contract: Contract, ex: Example) -> list[dict]:
     teacher indented under a bullet is moved to the start of the line
     (``citation_dedented``), which is where the app's pattern wants it.
     """
+    if ex.target:
+        # Trailing spaces (the teacher sometimes ends a line with two, a
+        # markdown line break) are noise the student should not copy.
+        ex.target = "\n".join(l.rstrip() for l in ex.target.split("\n")).strip()
     if not ex.answerable or not ex.target:
         return []
     pattern = contract.citation_pattern
